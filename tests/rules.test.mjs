@@ -9,6 +9,8 @@ const addItem = (db, u, title, extra = {}) => db.as(u.uid,
 
 async function team({ items = 3 } = {}) {
   const db = await createDb();
+  // These tests cover the automatic-draw path, which is now switched off by default.
+  await db.pg.query('update events set auto_draw = true');
   const deva = { uid: await db.signUp('deva@t.test', await db.adminToken()) };
   const rows = await db.as(deva.uid, 'select * from admin_overview()');
   const users = [];

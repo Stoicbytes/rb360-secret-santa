@@ -29,8 +29,8 @@ export default function Home() {
   const waiting = members.length - readyCount;
 
   let cta: { title: string; body: string; label: string; to: '/wishlist' | '/reveal' | '/team'; tone: 'gold' | 'mint' | 'sky' };
-  if (drawn) cta = { title: 'The draw is done! 🎉', body: 'Your Secret Santa person is waiting inside a gift box.', label: 'Open my gift box!', to: '/reveal', tone: 'mint' };
-  else if (me.ready) cta = { title: "You're all set! ✅", body: `Waiting for ${waiting} more ${waiting === 1 ? 'teammate' : 'teammates'}. The draw happens the moment everyone is ready.`, label: 'See who is ready', to: '/team', tone: 'sky' };
+  if (drawn) cta = { title: 'The event has started! 🎉', body: 'Your Secret Santa person is waiting inside a gift box.', label: 'Open my gift box!', to: '/reveal', tone: 'mint' };
+  else if (me.ready) cta = { title: "You're all set! ✅", body: `Waiting for ${waiting} more ${waiting === 1 ? 'teammate' : 'teammates'}. Deva starts the event once everyone is ready.`, label: 'See who is ready', to: '/team', tone: 'sky' };
   else if (gifts.length === 3) cta = { title: 'Three gifts, nice! 🌟', body: 'Tap "I\'m Ready" on your wishlist page to lock them in.', label: "Go say I'm ready", to: '/wishlist', tone: 'gold' };
   else cta = { title: `Add ${3 - gifts.length} more ${3 - gifts.length === 1 ? 'gift' : 'gifts'} to your wishlist`, body: 'Your Secret Santa needs ideas! Three gifts, big or small.', label: 'Build my wishlist', to: '/wishlist', tone: 'gold' };
 
@@ -76,10 +76,10 @@ export default function Home() {
 
         <Card style={{ flexGrow: 1, flexBasis: 240 }} delay={240}>
           <T font="bold" size={14} color={C.greyText}>
-            SECRET SANTA DRAW
+            THE EVENT
           </T>
           <T font="display" size={24}>
-            {drawn ? 'Done! 🎉' : 'Not yet ⏳'}
+            {drawn ? 'Started! 🎉' : 'Not yet ⏳'}
           </T>
           <Pill label={drawn ? 'Check your reveal' : `${waiting} still to ready up`} tone={drawn ? 'green' : 'grey'} />
         </Card>

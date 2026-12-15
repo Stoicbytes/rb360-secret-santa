@@ -93,7 +93,7 @@ export default function Reveal() {
             The gift box is sealed 🔐
           </T>
           <T size={16} center color="#2f4a5e">
-            Santa's elves pick everyone's person the moment all {members.length} of you are ready. Nobody (not even Deva!) can peek.
+            When all {members.length} of you are ready, Deva starts the event and everyone gets their person. Nobody (not even Deva!) can peek.
           </T>
           <View style={{ width: '100%', gap: 6 }}>
             <ProgressBar value={readyCount} max={members.length} />

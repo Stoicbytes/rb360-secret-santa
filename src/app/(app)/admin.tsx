@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { Redirect } from 'expo-router';
 import React, { useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { Character } from '@/components/Character';
 import { Header } from '@/components/Header';
 import { Btn, Card, Confirm, Field, Pill, ProgressBar, Screen, Sheet, T, Toast, useToast } from '@/components/ui';
@@ -17,7 +17,8 @@ const ACCOUNT = {
 
 export default function Admin() {
   const s = useStore();
-  const { me, admin: rows, drawn, autoDraw } = s;
+  const { me, admin: rows, drawn } = s;
+  const [showScores, setShowScores] = useState(false);
   const [newName, setNewName] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [link, setLink] = useState<{ name: string; url: string; fresh: boolean } | null>(null);
@@ -93,41 +94,54 @@ export default function Admin() {
 
       <Card tone={drawn ? 'mint' : 'gold'} delay={120}>
         <T font="display" size={22}>
-          {drawn ? 'Draw complete 🎉' : 'Draw not run yet'}
+          {drawn ? 'The event has started 🎉' : 'Event not started yet'}
         </T>
         <T size={14} color="#3d5446">
           {drawn
-            ? "Everyone has their person. For privacy, this page can't show who got whom. Not even you."
+            ? "Everyone can see their person and can start missions. For privacy, this page can't show who got whom. Not even you."
             : allReady
-              ? 'Everyone is ready!'
-              : `${total - readyCount} people still need to ready up. The draw can't run until everyone has.`}
+              ? "Everyone is ready! Start the event when you're happy. Everyone then sees their person."
+              : `${total - readyCount} ${total - readyCount === 1 ? 'person still needs' : 'people still need'} to ready up before you can start.`}
         </T>
-        {!drawn ? (
-          <>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <View style={{ flex: 1 }}>
-                <T font="bold" size={16}>
-                  Draw automatically
-                </T>
-                <T size={13} color={C.greyText}>
-                  Runs by itself when the last person is ready.
-                </T>
-              </View>
-              <Switch
-                value={autoDraw}
-                onValueChange={async (v) => {
-                  const r = await s.setAutoDraw(v);
-                  if (!r.ok) toast.show(r.error);
-                }}
-                trackColor={{ true: C.mintDark, false: '#bbb' }}
-                thumbColor="#fff"
-                accessibilityLabel="Draw automatically"
-              />
-            </View>
-            <Btn label="Run the draw now 🎲" variant="red" disabled={!allReady} onPress={() => setAskDraw(true)} />
-          </>
-        ) : null}
+        {!drawn ? <Btn label="Start the event 🚀" variant="red" disabled={!allReady} onPress={() => setAskDraw(true)} /> : null}
       </Card>
+
+      {drawn ? (
+        <Card tone="cream" delay={150}>
+          <T font="display" size={22}>
+            Scores 🏆
+          </T>
+          <T size={13} color={C.greyText}>
+            Only you can see these numbers. Players see the leaderboard names only.
+          </T>
+          {showScores ? (
+            <>
+              <T font="bold" size={13} color={C.redDark}>
+                ⚠️ You play too! Each confirmed task changes a score, which can give away who your Santa is.
+              </T>
+              {[...rows]
+                .sort((a, b) => (s.scores[b.id]?.completed ?? 0) - (s.scores[a.id]?.completed ?? 0) || a.name.localeCompare(b.name))
+                .map((m) => (
+                  <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Character index={m.character} size={32} />
+                    <T font="bold" size={16} style={{ flex: 1 }} numberOfLines={1}>
+                      {m.name}
+                    </T>
+                    <T size={13} color={C.greyText}>
+                      passed {s.scores[m.id]?.passed ?? 0}
+                    </T>
+                    <T font="display" size={22}>
+                      {s.scores[m.id]?.completed ?? 0}
+                    </T>
+                  </View>
+                ))}
+              <Btn label="Hide scores" variant="white" small onPress={() => setShowScores(false)} />
+            </>
+          ) : (
+            <Btn label="Show scores 👀" variant="gold" small onPress={() => setShowScores(true)} />
+          )}
+        </Card>
+      ) : null}
 
       <Card delay={180}>
         <T font="display" size={22}>
@@ -227,7 +241,7 @@ export default function Admin() {
           Danger zone ⚠️
         </T>
         <T size={14} color="#5c2323">
-          Resetting wipes the draw and unlocks every wishlist so everyone has to ready up again. Wishlists and accounts are kept. Automatic drawing is switched off until you turn it on.
+          Resetting is for after a trial run. It wipes the draw, missions, scores and shared gifts, restores the big reveal date, and makes everyone ready up again. Wishlists and accounts are kept.
         </T>
         <Btn
           label="Reset the event"
@@ -307,14 +321,14 @@ export default function Admin() {
       />
       <Confirm
         visible={askDraw}
-        title="Run the draw? 🎲"
-        body="This picks everyone's Secret Santa person at random. It can't be re-run unless you reset the event."
-        yes="Draw the names!"
+        title="Start the event? 🚀"
+        body="This picks everyone's Secret Santa person at random and lets everyone see theirs. It can't be re-run unless you reset the event."
+        yes="Start it!"
         yesVariant="green"
         onYes={async () => {
           setAskDraw(false);
           const r = await s.runDraw();
-          toast.show(r.ok ? 'The draw is done! 🎉' : r.error);
+          toast.show(r.ok ? 'The event has started! 🎉' : r.error);
         }}
         onClose={() => setAskDraw(false)}
       />

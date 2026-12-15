@@ -47,6 +47,7 @@ const MESSAGES: Record<string, string> = {
   MISSION_NOT_FOUND: "That task isn't there any more.",
   MISSION_BAD_STATE: 'That task has already moved on. Pull to refresh.',
   MISSIONS_CLOSED: 'The big reveal has started, so missions are closed.',
+  EVENT_NOT_STARTED: "The event hasn't started yet.",
   REVEAL_LOCKED: "The big reveal isn't open yet.",
   REVEAL_ALREADY_OPEN: 'The big reveal is already open and cannot be closed.',
   POST_LIMIT: 'You can share up to 5 posts.',

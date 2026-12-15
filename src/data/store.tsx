@@ -51,7 +51,11 @@ export type Mission = {
   status: MissionStatus;
   createdAt: string;
 };
-export type RevealRow = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number; completed: number };
+/** `place` is the Santa's rank by confirmed tasks. Players never receive the score itself. */
+export type RevealRow = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number; place: number };
+export type LeaderRow = { place: number; name: string; character: number };
+/** Real scores, for the admin only. */
+export type AdminScore = { completed: number; passed: number };
 export type GiftPost = { id: string; memberId: string; note: string | null; imagePath: string | null; imageUrl: string | null; createdAt: string };
 export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -80,6 +84,8 @@ function useStoreImpl() {
   const [revealOpen, setRevealOpen] = useState(false);
   const [reveal, setReveal] = useState<RevealRow[]>([]);
   const [posts, setPosts] = useState<GiftPost[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderRow[]>([]);
+  const [scores, setScores] = useState<Record<string, AdminScore>>({});
   const urlCache = useRef(new Map<string, { url: string; exp: number }>());
   const refreshing = useRef(false);
 
@@ -103,11 +109,14 @@ function useStoreImpl() {
         setRevealOpen(false);
         setReveal([]);
         setPosts([]);
+        setLeaderboard([]);
         return;
       }
-      const [ms, info] = await Promise.all([supabase.rpc('get_my_missions'), supabase.rpc('reveal_info')]);
+      const [ms, info, lb] = await Promise.all([supabase.rpc('get_my_missions'), supabase.rpc('reveal_info'), supabase.rpc('get_leaderboard')]);
       if (ms.error) throw ms.error;
       if (info.error) throw info.error;
+      if (lb.error) throw lb.error;
+      setLeaderboard(((lb.data ?? []) as Row[]).map((x) => ({ place: x.place, name: x.member_name, character: x.member_character })));
       setMissions(
         ((ms.data ?? []) as Row[]).map((x) => ({ id: x.id, role: x.role, body: x.body, status: x.status, createdAt: x.created_at })),
       );
@@ -132,7 +141,7 @@ function useStoreImpl() {
           giverCharacter: x.giver_character,
           recipient: x.recipient_name,
           recipientCharacter: x.recipient_character,
-          completed: x.completed,
+          place: x.place,
         })),
       );
       const rows = (gp.data ?? []) as Row[];
@@ -216,7 +225,15 @@ function useStoreImpl() {
             inviteExpiresAt: x.invite_expires_at,
           })),
         );
-      } else setAdmin([]);
+        if (ev.data?.draw_complete) {
+          const sc = await supabase.rpc('admin_scores');
+          if (sc.error) throw sc.error;
+          setScores(Object.fromEntries(((sc.data ?? []) as Row[]).map((x) => [x.member_id, { completed: x.completed, passed: x.passed }])));
+        } else setScores({});
+      } else {
+        setAdmin([]);
+        setScores({});
+      }
       setStatus('in');
     } catch (e) {
       const text = friendly(e);
@@ -242,6 +259,8 @@ function useStoreImpl() {
     setRevealOpen(false);
     setReveal([]);
     setPosts([]);
+    setLeaderboard([]);
+    setScores({});
     urlCache.current.clear();
   }, []);
 
@@ -530,7 +549,7 @@ function useStoreImpl() {
   const allReady = members.length >= 3 && readyCount === members.length;
   return {
     status, me, members, gifts, recipient, drawn, autoDraw, admin, notice, readyCount, allReady,
-    missions, revealAt, revealOpen, reveal, posts,
+    missions, revealAt, revealOpen, reveal, posts, leaderboard, scores,
     ...actions,
   };
 }

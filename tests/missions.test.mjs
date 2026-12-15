@@ -22,7 +22,8 @@ async function drawn() {
       await db.as(u.uid, `insert into wishlists (member_id, title) values ($1, $2)`, [u.member, `${u.name} ${i}`]);
     }
   }
-  for (const u of users) await db.as(u.uid, 'select mark_ready()');
+  for (const u of users) assert.equal((await db.as(u.uid, 'select mark_ready() as d'))[0].d, false, 'no automatic draw');
+  await db.as(deva.uid, 'select admin_run_draw()'); // Deva starts the event
   const pairs = (await db.pg.query('select giver_id, recipient_id from assignments')).rows;
   const byId = Object.fromEntries(users.map((u) => [u.member, u]));
   const santaOf = (u) => byId[pairs.find((p) => p.recipient_id === u.member).giver_id];
@@ -143,8 +144,9 @@ test('the reveal stays locked, even for the admin, until its time; opening is pe
     assert.equal(rev.length, 12);
     assert.equal(new Set(rev.map((x) => x.recipient_name)).size, 12);
     assert.ok(rev.every((x) => x.giver_name !== x.recipient_name));
-    assert.equal(rev.find((x) => x.giver_name === s.name).completed, 1);
-    assert.equal(rev.reduce((n, x) => n + x.completed, 0), 1);
+    assert.ok(rev.every((x) => !('completed' in x)), 'the reveal carries places, never scores');
+    assert.equal(rev.find((x) => x.giver_name === s.name).place, 1, 'the only Santa with a point is first');
+    assert.deepEqual(rev.map((x) => x.place).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   }
   assert.equal(owner.length, 12);
   await fails(db.as(r.uid, 'select request_mission()'), /MISSIONS_CLOSED/);
@@ -200,4 +202,72 @@ test('resetting the event clears missions and gift posts', async () => {
   assert.equal((await db.pg.query('select * from missions')).rows.length, 0);
   assert.equal((await db.pg.query('select * from gift_posts')).rows.length, 0);
   assert.ok(santaOf);
+});
+
+test('nothing starts by itself; the leaderboard needs a started event', async () => {
+  const db = await createDb();
+  const deva = await db.signUp('d@t.test', await db.adminToken());
+  assert.equal((await db.pg.query('select auto_draw from events')).rows[0].auto_draw, false);
+  await fails(db.as(deva, 'select * from get_leaderboard()'), /EVENT_NOT_STARTED/);
+  await fails(db.as(null, 'select * from get_leaderboard()'), /permission denied/);
+});
+
+test('leaderboard: names in rank order, never a number; only the admin can read scores', async () => {
+  const { db, deva, users, santaOf, missions } = await drawn();
+  const complete = async (r, text) => {
+    const s = santaOf(r);
+    const [{ id }] = await db.as(r.uid, 'select assign_mission($1) as id', [text]);
+    await db.as(s.uid, 'select respond_mission($1, true)', [id]);
+    await db.as(s.uid, 'select finish_mission($1)', [id]);
+    await db.as(r.uid, 'select confirm_mission($1)', [id]);
+    return s;
+  };
+  const board = (u) => db.as(u.uid, 'select * from get_leaderboard()');
+
+  let rows = await board(users[0]);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['member_character', 'member_name', 'place']);
+  const alpha = [...users].map((u) => u.name).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  assert.deepEqual(rows.map((r) => r.member_name), alpha, 'all tied at zero: alphabetical, which says nothing');
+
+  // two recipients each confirm tasks; one Santa gets two points, another gets one
+  const [r1, r2, r3] = users.filter((u) => u !== deva).slice(0, 3);
+  const first = await complete(r1, 'one');
+  const again = await db.as(r1.uid, 'select assign_mission($1) as id', ['two']).then(async ([{ id }]) => {
+    await db.as(first.uid, 'select respond_mission($1, true)', [id]);
+    await db.as(first.uid, 'select finish_mission($1)', [id]);
+    await db.as(r1.uid, 'select confirm_mission($1)', [id]);
+    return first;
+  });
+  assert.equal(again, first);
+  const second = santaOf(r2) === first ? null : await complete(r2, 'three');
+  rows = await board(users[1]);
+  assert.equal(rows[0].member_name, first.name);
+  assert.ok(rows.every((r, i) => r.place === i + 1));
+  if (second) assert.equal(rows[1].member_name, second.name);
+  for (const u of users) assert.deepEqual((await board(u)).map((r) => r.member_name), rows.map((r) => r.member_name), 'everyone sees the same order');
+
+  await fails(db.as(users[1].uid, 'select * from admin_scores()'), /NOT_ADMIN/);
+  await fails(db.as(users[1].uid, 'select * from private.leaderboard(private.my_event_id())'), /permission denied/);
+  const scores = await db.as(deva.uid, 'select * from admin_scores()');
+  const byId = Object.fromEntries(scores.map((s) => [s.member_id, s]));
+  assert.equal(byId[first.member].completed, 2);
+  assert.equal(scores.reduce((n, s) => n + s.completed, 0), second ? 3 : 2);
+  void r3;
+});
+
+test('a reset after a trial run restores the reveal date and closes the draw', async () => {
+  const { db, deva, users } = await drawn();
+  await db.as(deva.uid, 'select admin_set_reveal_at(now())');
+  assert.equal((await db.as(users[0].uid, 'select * from reveal_info()'))[0].is_open, true);
+  await db.as(deva.uid, `select admin_reset_event('RESET')`);
+  const [info] = await db.as(users[0].uid, 'select * from reveal_info()');
+  assert.equal(info.is_open, false);
+  assert.equal(new Date(info.reveal_at).toISOString(), '2026-12-23T18:30:00.000Z');
+  assert.equal((await db.pg.query('select auto_draw, draw_complete from events')).rows[0].auto_draw, false);
+  assert.equal((await db.pg.query('select count(*)::int n from wishlists')).rows[0].n, 36, 'wishlists are kept');
+  await fails(db.as(users[0].uid, 'select * from get_leaderboard()'), /EVENT_NOT_STARTED/);
+  // and the real game can begin again
+  for (const u of users) await db.as(u.uid, 'select mark_ready()');
+  await db.as(deva.uid, 'select admin_run_draw()');
+  assert.equal((await db.pg.query('select count(*)::int n from assignments')).rows[0].n, 12);
 });

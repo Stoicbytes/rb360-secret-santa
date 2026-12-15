@@ -92,8 +92,7 @@ export default function Christmas() {
   }
 
   const byName = (id: string) => members.find((m) => m.id === id);
-  const ranking = [...reveal].sort((a, b) => b.completed - a.completed);
-  const topScore = ranking[0]?.completed ?? 0;
+  const ranking = [...reveal].sort((a, b) => a.place - b.place);
 
   const pick = async () => {
     try {
@@ -165,11 +164,6 @@ export default function Christmas() {
                       was Secret Santa for
                     </T>
                     <T size={26}>🎁➜</T>
-                    {r.completed > 0 ? (
-                      <T font="bold" size={12}>
-                        ⭐ {r.completed} {r.completed === 1 ? 'task' : 'tasks'}
-                      </T>
-                    ) : null}
                   </View>
                   <View style={{ alignItems: 'center', width: 82 }}>
                     <Character index={r.recipientCharacter} size={56} />
@@ -186,25 +180,17 @@ export default function Christmas() {
             <T font="display" size={24}>
               Sneakiest Santa 🥷
             </T>
-            {topScore === 0 ? (
-              <T size={14} color="#2c5a40">
-                No confirmed tasks this time. Next year!
-              </T>
-            ) : (
-              ranking
-                .filter((r) => r.completed > 0)
-                .map((r, i) => (
-                  <View key={r.giver} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <T size={22}>{i === 0 ? '🏆' : i === 1 ? '🥈' : i === 2 ? '🥉' : '⭐'}</T>
-                    <T font="bold" size={16} style={{ flex: 1 }}>
-                      {r.giver}
-                    </T>
-                    <T font="display" size={20}>
-                      {r.completed}
-                    </T>
-                  </View>
-                ))
-            )}
+            {ranking.map((r) => (
+              <View key={r.giver} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <T size={22} style={{ width: 34 }} center>
+                  {r.place === 1 ? '🥇' : r.place === 2 ? '🥈' : r.place === 3 ? '🥉' : `${r.place}`}
+                </T>
+                <Character index={r.giverCharacter} size={30} />
+                <T font="bold" size={16} style={{ flex: 1 }} numberOfLines={1}>
+                  {r.giver}
+                </T>
+              </View>
+            ))}
           </Card>
 
           <Card tone="cream" delay={1700}>

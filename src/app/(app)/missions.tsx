@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { View } from 'react-native';
+import { Character } from '@/components/Character';
 import { Floaty } from '@/components/Effects';
 import { Header } from '@/components/Header';
 import { Btn, Card, Confirm, Field, Pill, Screen, Sheet, T, Toast, useToast } from '@/components/ui';
@@ -39,7 +40,7 @@ const RECEIVER_STATE: Record<string, { label: string; tone: 'green' | 'grey' | '
 const OPEN = ['requested', 'assigned', 'accepted', 'done'];
 
 export default function Missions() {
-  const { me, drawn, missions, revealOpen, requestMission, assignMission, respondMission, finishMission, confirmMission, cancelMission } = useStore();
+  const { me, drawn, missions, leaderboard, revealOpen, requestMission, assignMission, respondMission, finishMission, confirmMission, cancelMission } = useStore();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -207,8 +208,42 @@ export default function Missions() {
           <Btn label="Ask my person for a task 🙋" variant="gold" disabled={busy} onPress={() => run(requestMission, 'Asked! They will write one soon.')} />
         ) : null}
         <T size={12} color="#2c5a40">
-          Only completed tasks count for points, and the scoreboard stays secret until the big reveal.
+          Only tasks your person confirms count for points. Scores are secret, but the leaderboard below shows who is ahead.
         </T>
+      </Card>
+
+      <Card tone="sky" delay={160}>
+        <T font="display" size={22}>
+          Leaderboard 🏆
+        </T>
+        <T size={13} color="#2f4a5e">
+          Santas who finish more confirmed tasks climb higher. The scores themselves stay secret!
+        </T>
+        {leaderboard.map((r) => (
+          <View
+            key={r.name}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingVertical: 6,
+              paddingHorizontal: 10,
+              borderRadius: 16,
+              borderWidth: 3,
+              borderColor: r.name === me.name ? C.ink : 'transparent',
+              backgroundColor: r.name === me.name ? '#fff7d6' : 'transparent',
+            }}
+          >
+            <T size={22} style={{ width: 34 }} center>
+              {r.place === 1 ? '🥇' : r.place === 2 ? '🥈' : r.place === 3 ? '🥉' : `${r.place}`}
+            </T>
+            <Character index={r.character} size={34} />
+            <T font="bold" size={16} style={{ flex: 1 }} numberOfLines={1}>
+              {r.name}
+              {r.name === me.name ? ' (you)' : ''}
+            </T>
+          </View>
+        ))}
       </Card>
 
       <Sheet visible={writing} onClose={() => !busy && setWriting(false)}>
