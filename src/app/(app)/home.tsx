@@ -85,6 +85,18 @@ export default function Home() {
         </Card>
       </View>
 
+      {drawn ? (
+        <Card tone="gold" delay={270}>
+          <T font="display" size={22}>
+            Secret missions 🎯
+          </T>
+          <T size={14} color="#3d5446">
+            Set fun tasks for your Santa, and do secret ones for your person. On Christmas Eve, all Santas are revealed!
+          </T>
+          <Btn label="Open missions" variant="gold" small onPress={() => router.replace('/missions')} />
+        </Card>
+      ) : null}
+
       <Card delay={300}>
         <T font="display" size={22}>
           Pick your look 🎨

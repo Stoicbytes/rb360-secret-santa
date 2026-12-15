@@ -20,6 +20,7 @@ export const supabase = createClient(isConfigured ? url : 'http://localhost:5432
 });
 
 export const WISHLIST_BUCKET = 'wishlist-images';
+export const GIFT_BUCKET = 'gift-photos';
 
 const MESSAGES: Record<string, string> = {
   WISHLIST_LOCKED: 'Your wishlist is locked.',
@@ -39,6 +40,17 @@ const MESSAGES: Record<string, string> = {
   TOO_MANY_MEMBERS: 'The team is full.',
   NO_PROFILE: "Your login isn't linked to a team member yet. Ask Deva for a fresh invite link.",
   INVITE_INVALID: 'This invite link has expired or was already used. Ask Deva for a new one.',
+  NO_ASSIGNMENT: 'Missions start after the draw.',
+  MISSION_ALREADY_OPEN: 'There is already a task in progress. Finish or cancel it first.',
+  MISSION_LIMIT: "That's plenty of tasks for one day! Try again tomorrow.",
+  MISSION_TEXT: 'Write a task of 1 to 140 characters.',
+  MISSION_NOT_FOUND: "That task isn't there any more.",
+  MISSION_BAD_STATE: 'That task has already moved on. Pull to refresh.',
+  MISSIONS_CLOSED: 'The big reveal has started, so missions are closed.',
+  REVEAL_LOCKED: "The big reveal isn't open yet.",
+  REVEAL_ALREADY_OPEN: 'The big reveal is already open and cannot be closed.',
+  POST_LIMIT: 'You can share up to 5 posts.',
+  POST_NOT_FOUND: "That post isn't yours or is already gone.",
   wishlists_unique_title: 'You already have a gift with that name.',
   members_unique_name: 'Someone with that name is already on the team.',
 };
@@ -47,6 +59,7 @@ const MESSAGES: Record<string, string> = {
 export function friendly(err: unknown): string {
   const msg = String((err as { message?: string })?.message ?? err ?? '');
   for (const [code, text] of Object.entries(MESSAGES)) if (msg.includes(code)) return text;
+  if (/^(Please choose a JPG|That picture is over 5 MB)/.test(msg)) return msg;
   if (/Invalid login credentials/i.test(msg)) return "Hmm, that email and password don't match. Try again!";
   if (/Database error saving new user/i.test(msg)) return MESSAGES.INVITE_INVALID;
   if (/already registered|already been registered/i.test(msg)) return 'That email already has an account. Try logging in instead.';

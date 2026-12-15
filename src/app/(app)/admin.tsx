@@ -25,6 +25,7 @@ export default function Admin() {
   const [resetting, setResetting] = useState<AdminRow | null>(null);
   const [renaming, setRenaming] = useState<{ m: AdminRow; name: string } | null>(null);
   const [askDraw, setAskDraw] = useState(false);
+  const [askReveal, setAskReveal] = useState(false);
   const [reset, setReset] = useState(false);
   const [resetText, setResetText] = useState('');
   const [resetError, setResetError] = useState<string | null>(null);
@@ -186,6 +187,40 @@ export default function Admin() {
           Then tap "Invite" on their row to get a private join link for them. {drawn ? 'The team is locked after the draw.' : ''}
         </T>
       </Card>
+
+      {drawn ? (
+        <Card tone="gold" delay={270}>
+          <T font="display" size={22}>
+            Big reveal 🎄
+          </T>
+          <T size={14} color="#5a4a10">
+            {s.revealOpen
+              ? 'The big reveal is open for everyone. Missions are closed and gift sharing is on.'
+              : `It opens for everyone at once on ${s.revealAt ? new Date(s.revealAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '…'}. Until then nobody, including you, can see who has whom.`}
+          </T>
+          {!s.revealOpen ? (
+            <>
+              <Btn label="Open it now (can't be undone)" variant="white" small onPress={() => setAskReveal(true)} />
+              <T size={12} color="#5a4a10">
+                Opening early is permanent and visible to the whole team, so it can't be used to peek in secret.
+              </T>
+            </>
+          ) : null}
+        </Card>
+      ) : null}
+
+      <Confirm
+        visible={askReveal}
+        title="Open the big reveal now? 🎅"
+        body="Every Santa will be shown to everyone right away, and secret missions will close. This can't be undone."
+        yes="Yes, reveal everyone"
+        onYes={async () => {
+          setAskReveal(false);
+          const r = await s.setRevealAt(new Date());
+          toast.show(r.ok ? 'The big reveal is open! 🎉' : r.error);
+        }}
+        onClose={() => setAskReveal(false)}
+      />
 
       <Card tone="red" delay={300}>
         <T font="display" size={22}>

@@ -71,7 +71,7 @@ function PoppingPerson({ index }: { index: number }) {
 }
 
 export default function Reveal() {
-  const { me, members, readyCount, drawn, recipient } = useStore();
+  const { me, members, readyCount, drawn, recipient, revealOpen } = useStore();
   const [opened, setOpened] = useState(false);
   const [boom, setBoom] = useState(0);
   if (!me) return null;
@@ -151,9 +151,22 @@ export default function Reveal() {
         )}
       </Card>
 
+      <Card tone={revealOpen ? 'red' : 'sky'} delay={100}>
+        <T font="display" size={22}>
+          🎄 The big reveal
+        </T>
+        <T size={14} color="#3d5446">
+          {revealOpen
+            ? "It's open! See every Santa at once and share your gifts."
+            : 'On Christmas Eve, everyone\'s Santa is revealed at once. Until then, stay sneaky!'}
+        </T>
+        <Btn label={revealOpen ? 'Reveal all Santas! 🎉' : 'See the countdown ⏳'} variant={revealOpen ? 'red' : 'white'} small={!revealOpen} onPress={() => router.push('/christmas')} />
+      </Card>
+
       {opened ? (
         <Animated.View entering={FadeInDown.delay(1300).springify()} style={{ gap: 12 }}>
           <Btn label={`See ${recipient.name}'s wishlist 🛍️`} onPress={() => router.push('/recipient')} />
+          <Btn label="Secret missions 🎯" variant="gold" onPress={() => router.replace('/missions')} />
           <Btn label="Close the box again" variant="white" small onPress={() => setOpened(false)} />
           <Card tone="dark">
             <T font="bold" size={14} color={C.cream} center>

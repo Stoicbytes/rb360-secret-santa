@@ -11,6 +11,7 @@ const TABS = [
   { path: '/home', label: 'Home', emoji: '🏠' },
   { path: '/wishlist', label: 'Wishlist', emoji: '🎁' },
   { path: '/team', label: 'Team', emoji: '👯' },
+  { path: '/missions', label: 'Missions', emoji: '🎯' },
   { path: '/reveal', label: 'Reveal', emoji: '🎅' },
 ] as const;
 

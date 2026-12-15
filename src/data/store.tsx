@@ -10,7 +10,7 @@ import type { Session } from '@supabase/supabase-js';
 import { router } from 'expo-router';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { WISHLIST_BUCKET, friendly, isConfigured, supabase } from '@/lib/supabase';
+import { GIFT_BUCKET, WISHLIST_BUCKET, friendly, isConfigured, supabase } from '@/lib/supabase';
 
 export type Gift = {
   id: string;
@@ -42,6 +42,17 @@ export type GiftInput = {
   /** The already-uploaded photo to keep, if any. */
   keepPath: string | null;
 };
+export type MissionStatus = 'requested' | 'assigned' | 'accepted' | 'rejected' | 'done' | 'completed' | 'cancelled';
+/** `role` is which side I am on. The other person's identity is never part of this. */
+export type Mission = {
+  id: string;
+  role: 'santa' | 'receiver';
+  body: string | null;
+  status: MissionStatus;
+  createdAt: string;
+};
+export type RevealRow = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number; completed: number };
+export type GiftPost = { id: string; memberId: string; note: string | null; imagePath: string | null; imageUrl: string | null; createdAt: string };
 export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 type Status = 'loading' | 'out' | 'in' | 'noprofile';
@@ -64,18 +75,81 @@ function useStoreImpl() {
   const [autoDraw, setAutoDrawState] = useState(true);
   const [admin, setAdmin] = useState<AdminRow[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [missions, setMissions] = useState<Mission[]>([]);
+  const [revealAt, setRevealAt] = useState<number | null>(null);
+  const [revealOpen, setRevealOpen] = useState(false);
+  const [reveal, setReveal] = useState<RevealRow[]>([]);
+  const [posts, setPosts] = useState<GiftPost[]>([]);
   const urlCache = useRef(new Map<string, { url: string; exp: number }>());
   const refreshing = useRef(false);
 
-  const signUrls = useCallback(async (paths: string[]) => {
+  const signUrls = useCallback(async (paths: string[], bucket: string = WISHLIST_BUCKET) => {
     const now = Date.now();
-    const need = paths.filter((p) => !(urlCache.current.get(p)?.exp! > now));
+    const key = (p: string) => `${bucket}:${p}`;
+    const need = paths.filter((p) => !(urlCache.current.get(key(p))?.exp! > now));
     if (need.length) {
-      const { data } = await supabase.storage.from(WISHLIST_BUCKET).createSignedUrls(need, 3600);
-      for (const d of data ?? []) if (d.signedUrl && d.path) urlCache.current.set(d.path, { url: d.signedUrl, exp: now + 50 * 60 * 1000 });
+      const { data } = await supabase.storage.from(bucket).createSignedUrls(need, 3600);
+      for (const d of data ?? []) if (d.signedUrl && d.path) urlCache.current.set(key(d.path), { url: d.signedUrl, exp: now + 50 * 60 * 1000 });
     }
-    return (p: string | null) => (p ? urlCache.current.get(p)?.url ?? null : null);
+    return (p: string | null) => (p ? urlCache.current.get(key(p))?.url ?? null : null);
   }, []);
+
+  /** Missions, the Christmas Eve reveal and shared gifts. All of it is empty until the draw. */
+  const loadExtras = useCallback(
+    async (isDrawn: boolean) => {
+      if (!isDrawn) {
+        setMissions([]);
+        setRevealAt(null);
+        setRevealOpen(false);
+        setReveal([]);
+        setPosts([]);
+        return;
+      }
+      const [ms, info] = await Promise.all([supabase.rpc('get_my_missions'), supabase.rpc('reveal_info')]);
+      if (ms.error) throw ms.error;
+      if (info.error) throw info.error;
+      setMissions(
+        ((ms.data ?? []) as Row[]).map((x) => ({ id: x.id, role: x.role, body: x.body, status: x.status, createdAt: x.created_at })),
+      );
+      const i: Row | undefined = (info.data as Row[] | null)?.[0];
+      const open = !!i?.is_open;
+      setRevealAt(i ? new Date(i.reveal_at).getTime() : null);
+      setRevealOpen(open);
+      if (!open) {
+        setReveal([]);
+        setPosts([]);
+        return;
+      }
+      const [rv, gp] = await Promise.all([
+        supabase.rpc('get_reveal'),
+        supabase.from('gift_posts').select('id, member_id, note, image_path, created_at').order('created_at', { ascending: false }),
+      ]);
+      if (rv.error) throw rv.error;
+      if (gp.error) throw gp.error;
+      setReveal(
+        ((rv.data ?? []) as Row[]).map((x) => ({
+          giver: x.giver_name,
+          giverCharacter: x.giver_character,
+          recipient: x.recipient_name,
+          recipientCharacter: x.recipient_character,
+          completed: x.completed,
+        })),
+      );
+      const rows = (gp.data ?? []) as Row[];
+      const url = await signUrls(rows.map((r) => r.image_path).filter(Boolean), GIFT_BUCKET);
+      setPosts(
+        rows.map((r) => ({
+          id: r.id,
+          memberId: r.member_id,
+          note: r.note,
+          imagePath: r.image_path,
+          imageUrl: url(r.image_path ?? null),
+          createdAt: r.created_at,
+        })),
+      );
+    },
+    [signUrls],
+  );
 
   const toGift = (r: Row, url: (p: string | null) => string | null): Gift => ({
     id: r.id,
@@ -126,6 +200,7 @@ function useStoreImpl() {
             }
           : null,
       );
+      await loadExtras(!!ev.data?.draw_complete);
       if (m.role === 'admin') {
         const a = await supabase.rpc('admin_overview');
         if (a.error) throw a.error;
@@ -153,7 +228,7 @@ function useStoreImpl() {
     } finally {
       refreshing.current = false;
     }
-  }, [signUrls]);
+  }, [signUrls, loadExtras]);
 
   const clear = useCallback(() => {
     setMe(null);
@@ -162,6 +237,11 @@ function useStoreImpl() {
     setRecipient(null);
     setAdmin([]);
     setDrawn(false);
+    setMissions([]);
+    setRevealAt(null);
+    setRevealOpen(false);
+    setReveal([]);
+    setPosts([]);
     urlCache.current.clear();
   }, []);
 
@@ -205,19 +285,19 @@ function useStoreImpl() {
     };
   }, [status, refresh]);
 
-  const uploadImage = async (memberId: string, uri: string): Promise<string> => {
+  const uploadImage = async (memberId: string, uri: string, bucket: string = WISHLIST_BUCKET): Promise<string> => {
     const blob = await (await fetch(uri)).blob();
     const ext = TYPES[blob.type];
     if (!ext) throw new Error('Please choose a JPG, PNG or WebP picture.');
     if (blob.size > MAX_BYTES) throw new Error('That picture is over 5 MB. Try a smaller one.');
     const path = `${memberId}/${randomId()}.${ext}`;
-    const { error } = await supabase.storage.from(WISHLIST_BUCKET).upload(path, await blob.arrayBuffer(), { contentType: blob.type });
+    const { error } = await supabase.storage.from(bucket).upload(path, await blob.arrayBuffer(), { contentType: blob.type });
     if (error) throw error;
     return path;
   };
-  const removeImages = (paths: (string | null | undefined)[]) => {
+  const removeImages = (paths: (string | null | undefined)[], bucket: string = WISHLIST_BUCKET) => {
     const p = paths.filter(Boolean) as string[];
-    if (p.length) supabase.storage.from(WISHLIST_BUCKET).remove(p).catch(() => {});
+    if (p.length) supabase.storage.from(bucket).remove(p).catch(() => {});
   };
 
   const actions = useMemo(() => {
@@ -331,7 +411,70 @@ function useStoreImpl() {
         return r;
       },
 
+      // ---- secret missions ----
+      /** Santa asks his person to set him a task. */
+      async requestMission(): Promise<Result> {
+        const r = await act(() => rpc('request_mission'));
+        await after();
+        return r;
+      },
+      /** The recipient sets a task for their (unknown) Santa. */
+      async assignMission(text: string): Promise<Result> {
+        if (!text.trim()) return { ok: false, error: 'Type the task first.' };
+        if (text.trim().length > 140) return { ok: false, error: 'Keep it under 140 characters.' };
+        const r = await act(() => rpc('assign_mission', { p_body: text.trim() }));
+        await after();
+        return r;
+      },
+      async respondMission(id: string, accept: boolean): Promise<Result> {
+        const r = await act(() => rpc('respond_mission', { p_id: id, p_accept: accept }));
+        await after();
+        return r;
+      },
+      async finishMission(id: string): Promise<Result> {
+        const r = await act(() => rpc('finish_mission', { p_id: id }));
+        await after();
+        return r;
+      },
+      async confirmMission(id: string): Promise<Result> {
+        const r = await act(() => rpc('confirm_mission', { p_id: id }));
+        await after();
+        return r;
+      },
+      async cancelMission(id: string): Promise<Result> {
+        const r = await act(() => rpc('cancel_mission', { p_id: id }));
+        await after();
+        return r;
+      },
+
+      // ---- gift sharing (after the big reveal) ----
+      async postGift(memberId: string, note: string, newImageUri: string | null): Promise<Result> {
+        if (!note.trim() && !newImageUri) return { ok: false, error: 'Add a note or a photo first.' };
+        let path: string | null = null;
+        const r = await act(async () => {
+          if (newImageUri) path = await uploadImage(memberId, newImageUri, GIFT_BUCKET);
+          await rpc('post_gift', { p_note: note.trim(), p_image_path: path });
+        });
+        if (!r.ok) removeImages([path], GIFT_BUCKET);
+        await after();
+        return r;
+      },
+      async deletePost(id: string): Promise<Result> {
+        const r = await act(async () => {
+          const path = await rpc('delete_gift_post', { p_id: id });
+          removeImages([typeof path === 'string' ? path : null], GIFT_BUCKET);
+        });
+        await after();
+        return r;
+      },
+
       // ---- admin ----
+      /** Opens the big reveal for everyone at the given time. Once open it can't be closed. */
+      async setRevealAt(at: Date): Promise<Result> {
+        const r = await act(() => rpc('admin_set_reveal_at', { p_at: at.toISOString() }));
+        await after();
+        return r;
+      },
       async addMember(name: string): Promise<Result> {
         if (!name.trim()) return { ok: false, error: 'Type a name first.' };
         const r = await act(() => rpc('admin_add_member', { p_name: name.trim() }));
@@ -385,7 +528,11 @@ function useStoreImpl() {
 
   const readyCount = members.filter((m) => m.ready).length;
   const allReady = members.length >= 3 && readyCount === members.length;
-  return { status, me, members, gifts, recipient, drawn, autoDraw, admin, notice, readyCount, allReady, ...actions };
+  return {
+    status, me, members, gifts, recipient, drawn, autoDraw, admin, notice, readyCount, allReady,
+    missions, revealAt, revealOpen, reveal, posts,
+    ...actions,
+  };
 }
 
 function inviteUrl(token: unknown): string {

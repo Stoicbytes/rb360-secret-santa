@@ -29,6 +29,7 @@ export async function createDb() {
     alter default privileges in schema public grant execute on functions to anon, authenticated;
   `);
   await pg.exec(read('../supabase/migrations/0001_secret_santa.sql'));
+  await pg.exec(read('../supabase/migrations/0002_missions_reveal_gifts.sql'));
 
   /** Run one statement as an API caller. `uid` null means signed out. */
   const as = (uid, sql, params = []) => pg.transaction(async (tx) => {
