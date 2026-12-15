@@ -146,6 +146,7 @@ test('the reveal stays locked, even for the admin, until its time; opening is pe
     assert.ok(rev.every((x) => x.giver_name !== x.recipient_name));
     assert.ok(rev.every((x) => !('completed' in x)), 'the reveal carries places, never scores');
     assert.equal(rev.find((x) => x.giver_name === s.name).place, 1, 'the only Santa with a point is first');
+    assert.equal((await db.as(u.uid, 'select * from get_leaderboard()'))[0].member_name, s.name, 'the board goes live once the reveal is open');
     assert.deepEqual(rev.map((x) => x.place).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   }
   assert.equal(owner.length, 12);
@@ -229,8 +230,12 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   const alpha = [...users].map((u) => u.name).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   assert.deepEqual(rows.map((r) => r.member_name), alpha, 'all tied at zero: alphabetical, which says nothing');
 
-  // two recipients each confirm tasks; one Santa gets two points, another gets one
-  const [r1, r2, r3] = users.filter((u) => u !== deva).slice(0, 3);
+  // two recipients each confirm tasks; one Santa gets two points, another gets one.
+  // r1's Santa is not alphabetically first, so a live board would visibly change.
+  const others = users.filter((u) => u !== deva);
+  const r1 = others.find((u) => santaOf(u).name !== alpha[0]);
+  const r2 = others.find((u) => u !== r1);
+  const r3 = null;
   const first = await complete(r1, 'one');
   const again = await db.as(r1.uid, 'select assign_mission($1) as id', ['two']).then(async ([{ id }]) => {
     await db.as(first.uid, 'select respond_mission($1, true)', [id]);
@@ -240,6 +245,13 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   });
   assert.equal(again, first);
   const second = santaOf(r2) === first ? null : await complete(r2, 'three');
+
+  // The players' board is a daily snapshot: nothing moves on the day the tasks were confirmed.
+  for (const u of users) {
+    assert.deepEqual((await board(u)).map((r) => r.member_name), alpha, 'no change until the day rolls over');
+  }
+  // Midnight (India) passes.
+  await db.pg.query(`update missions set updated_at = updated_at - interval '1 day'`);
   rows = await board(users[1]);
   assert.equal(rows[0].member_name, first.name);
   assert.ok(rows.every((r, i) => r.place === i + 1));
@@ -247,7 +259,7 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   for (const u of users) assert.deepEqual((await board(u)).map((r) => r.member_name), rows.map((r) => r.member_name), 'everyone sees the same order');
 
   await fails(db.as(users[1].uid, 'select * from admin_scores()'), /NOT_ADMIN/);
-  await fails(db.as(users[1].uid, 'select * from private.leaderboard(private.my_event_id())'), /permission denied/);
+  await fails(db.as(users[1].uid, 'select * from private.leaderboard(private.my_event_id(), true)'), /permission denied/);
   const scores = await db.as(deva.uid, 'select * from admin_scores()');
   const byId = Object.fromEntries(scores.map((s) => [s.member_id, s]));
   assert.equal(byId[first.member].completed, 2);

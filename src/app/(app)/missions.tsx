@@ -208,7 +208,7 @@ export default function Missions() {
           <Btn label="Ask my person for a task 🙋" variant="gold" disabled={busy} onPress={() => run(requestMission, 'Asked! They will write one soon.')} />
         ) : null}
         <T size={12} color="#2c5a40">
-          Only tasks your person confirms count for points. Scores are secret, but the leaderboard below shows who is ahead.
+          Only tasks your person confirms count for points. Scores are secret, but the leaderboard below shows who was ahead at midnight.
         </T>
       </Card>
 
@@ -217,7 +217,7 @@ export default function Missions() {
           Leaderboard 🏆
         </T>
         <T size={13} color="#2f4a5e">
-          Santas who finish more confirmed tasks climb higher. The scores themselves stay secret!
+          Santas who finish more confirmed tasks climb higher. It updates once a day, at midnight, and the scores themselves stay secret!
         </T>
         {leaderboard.map((r) => (
           <View
