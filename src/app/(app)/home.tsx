@@ -24,15 +24,15 @@ function Dots({ filled }: { filled: number }) {
 }
 
 export default function Home() {
-  const { me, members, readyCount, drawn, setCharacter } = useStore();
+  const { me, members, gifts, readyCount, drawn, setCharacter } = useStore();
   if (!me) return null;
   const waiting = members.length - readyCount;
 
   let cta: { title: string; body: string; label: string; to: '/wishlist' | '/reveal' | '/team'; tone: 'gold' | 'mint' | 'sky' };
   if (drawn) cta = { title: 'The draw is done! 🎉', body: 'Your Secret Santa person is waiting inside a gift box.', label: 'Open my gift box!', to: '/reveal', tone: 'mint' };
   else if (me.ready) cta = { title: "You're all set! ✅", body: `Waiting for ${waiting} more ${waiting === 1 ? 'teammate' : 'teammates'}. The draw happens the moment everyone is ready.`, label: 'See who is ready', to: '/team', tone: 'sky' };
-  else if (me.gifts.length === 3) cta = { title: 'Three gifts, nice! 🌟', body: 'Tap "I\'m Ready" on your wishlist page to lock them in.', label: "Go say I'm ready", to: '/wishlist', tone: 'gold' };
-  else cta = { title: `Add ${3 - me.gifts.length} more ${3 - me.gifts.length === 1 ? 'gift' : 'gifts'} to your wishlist`, body: 'Your Secret Santa needs ideas! Three gifts, big or small.', label: 'Build my wishlist', to: '/wishlist', tone: 'gold' };
+  else if (gifts.length === 3) cta = { title: 'Three gifts, nice! 🌟', body: 'Tap "I\'m Ready" on your wishlist page to lock them in.', label: "Go say I'm ready", to: '/wishlist', tone: 'gold' };
+  else cta = { title: `Add ${3 - gifts.length} more ${3 - gifts.length === 1 ? 'gift' : 'gifts'} to your wishlist`, body: 'Your Secret Santa needs ideas! Three gifts, big or small.', label: 'Build my wishlist', to: '/wishlist', tone: 'gold' };
 
   return (
     <Screen>
@@ -60,8 +60,8 @@ export default function Home() {
           <T font="bold" size={14} color={C.greyText}>
             MY WISHLIST
           </T>
-          <Dots filled={me.gifts.length} />
-          <Pill label={me.ready ? 'Locked in 🔒' : `${me.gifts.length} / 3 added`} tone={me.ready ? 'green' : 'gold'} />
+          <Dots filled={gifts.length} />
+          <Pill label={me.ready ? 'Locked in 🔒' : `${gifts.length} / 3 added`} tone={me.ready ? 'green' : 'gold'} />
         </Card>
 
         <Card style={{ flexGrow: 1, flexBasis: 240 }} delay={180}>

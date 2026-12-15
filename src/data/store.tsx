@@ -1,265 +1,396 @@
 /**
- * PREVIEW DATA LAYER (UI-only phase).
+ * Live data layer on Supabase.
  *
- * Everything the screens need goes through `useStore()`. Today it is backed by
- * sample data kept in this browser. When the backend phase starts, this single
- * file is swapped for Supabase calls (RPCs like mark_ready / get_my_recipient);
- * no screen needs to change. The draw and the privacy rules below are the
- * preview's stand-ins: in production they live in Postgres, never in the browser.
+ * The browser only ever asks the database questions it is allowed to answer:
+ * row-level security limits wishlists to your own plus your drawn person's,
+ * and assignments are reachable only through get_my_recipient(). The draw and
+ * every business rule run inside Postgres (see supabase/migrations).
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { Session } from '@supabase/supabase-js';
+import { router } from 'expo-router';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
+import { WISHLIST_BUCKET, friendly, isConfigured, supabase } from '@/lib/supabase';
 
-export type Gift = { id: string; title: string; description: string; price: number | null; image: string | null };
-export type Account = 'joined' | 'invited' | 'not_invited';
-export type Member = {
+export type Gift = {
+  id: string;
+  title: string;
+  description: string;
+  price: number | null;
+  imagePath: string | null;
+  imageUrl: string | null;
+};
+export type Me = { id: string; name: string; character: number; role: 'participant' | 'admin'; ready: boolean };
+export type Member = { id: string; name: string; character: number; ready: boolean };
+export type Recipient = { id: string; name: string; character: number; gifts: Gift[] };
+export type AdminRow = {
   id: string;
   name: string;
   character: number;
   role: 'participant' | 'admin';
-  account: Account;
+  account: 'joined' | 'invited' | 'expired' | 'not_invited';
+  giftCount: number;
   ready: boolean;
-  gifts: Gift[];
+  inviteExpiresAt: string | null;
 };
-type State = {
-  members: Member[];
-  meId: string | null;
-  drawn: boolean;
-  autoDraw: boolean;
-  assign: Record<string, string>;
+export type GiftInput = {
+  title: string;
+  description: string;
+  price: number | null;
+  /** A freshly picked local photo to upload, if any. */
+  newImageUri: string | null;
+  /** The already-uploaded photo to keep, if any. */
+  keepPath: string | null;
 };
-export type Result = { ok: true; drawn?: boolean } | { ok: false; error: string };
+export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; error: string };
 
-const NAMES = ['Abinaya', 'Tharun', 'Lavanya', 'Raj Sri', 'Sarath', 'Kiruthika', 'Saira', 'Deva', 'Mythili', 'Divya', 'Purna', 'Likitha'];
+type Status = 'loading' | 'out' | 'in' | 'noprofile';
 
-const POOL: [string, string, number][] = [
-  ['Cozy fuzzy socks', 'Thick winter pair, any bright colour', 499],
-  ['Scented candle set', 'Vanilla or cinnamon please', 799],
-  ['Insulated steel bottle', '750ml, keeps drinks hot all day', 1100],
-  ['Desk plant', 'Low-maintenance succulent with a cute pot', 450],
-  ['Mini bluetooth speaker', 'Pocket-sized, loud for its size', 1999],
-  ['Hot chocolate gift box', 'With marshmallows!', 650],
-  ['Notebook and gel pens', 'Dotted pages, pastel pens', 550],
-  ['Phone stand', 'Foldable, works for video calls', 350],
-  ['Board game', 'Something for 4+ players', 1500],
-  ['Scarf', 'Soft wool, red or green', 899],
-  ['Photo frame', 'Wooden, holds a 6x4 print', 599],
-  ['Tote bag', 'Canvas with a funny print', 400],
-  ['Chocolate hamper', 'Dark chocolate if possible', 1200],
-  ['Fairy lights', 'Warm white, battery powered', 480],
-  ['Coffee mug', 'Big one, with a quote', 380],
-  ['Jigsaw puzzle', '500 pieces, festive scene', 700],
-  ['Wireless earbuds case', 'Silicone, cartoon style', 420],
-  ['Cookie baking kit', 'Cutters and sprinkles included', 950],
-  ['Mini humidifier', 'USB powered for the desk', 1300],
-  ['Pyjama set', 'Medium, anything cosy', 1400],
-];
+const MAX_BYTES = 5 * 1024 * 1024;
+const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
-const gid = () => Math.random().toString(36).slice(2, 10);
+const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: friendly(e) });
+const randomId = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
 
-function sampleGifts(seed: number): Gift[] {
-  return [0, 1, 2].map((k) => {
-    const [title, description, price] = POOL[(seed * 3 + k) % POOL.length];
-    return { id: gid(), title, description, price, image: null };
-  });
-}
-
-function seed(): State {
-  const members: Member[] = NAMES.map((name, i) => {
-    const prefilled = [0, 1, 2, 4, 6].includes(i); // a few teammates are already ready
-    return {
-      id: `m${i + 1}`,
-      name,
-      character: i,
-      role: name === 'Deva' ? 'admin' : 'participant',
-      account: 'joined',
-      ready: prefilled,
-      gifts: prefilled ? sampleGifts(i) : [],
-    };
-  });
-  return { members, meId: null, drawn: false, autoDraw: true, assign: {} };
-}
-
-/** Shuffle until nobody is their own Secret Santa (a true derangement). */
-function derange(ids: string[]): Record<string, string> {
-  for (;;) {
-    const r = [...ids];
-    for (let i = r.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [r[i], r[j]] = [r[j], r[i]];
-    }
-    if (ids.every((id, i) => id !== r[i])) return Object.fromEntries(ids.map((id, i) => [id, r[i]]));
-  }
-}
-
-function maybeDraw(s: State): State {
-  const everyoneReady = s.members.length >= 3 && s.members.every((m) => m.ready && m.gifts.length === 3);
-  if (s.drawn || !s.autoDraw || !everyoneReady) return s;
-  return { ...s, drawn: true, assign: derange(s.members.map((m) => m.id)) };
-}
-
-const KEY = 'rb360-preview-v2';
+type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 function useStoreImpl() {
-  const [state, setState] = useState<State>(seed);
-  const [hydrated, setHydrated] = useState(false);
-  const live = useRef(state);
-  live.current = state;
+  const [status, setStatus] = useState<Status>('loading');
+  const [me, setMe] = useState<Me | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [gifts, setGifts] = useState<Gift[]>([]);
+  const [recipient, setRecipient] = useState<Recipient | null>(null);
+  const [drawn, setDrawn] = useState(false);
+  const [autoDraw, setAutoDrawState] = useState(true);
+  const [admin, setAdmin] = useState<AdminRow[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const urlCache = useRef(new Map<string, { url: string; exp: number }>());
+  const refreshing = useRef(false);
 
-  useEffect(() => {
-    AsyncStorage.getItem(KEY)
-      .then((raw) => {
-        if (raw) setState(JSON.parse(raw));
-      })
-      .catch(() => {})
-      .finally(() => setHydrated(true));
+  const signUrls = useCallback(async (paths: string[]) => {
+    const now = Date.now();
+    const need = paths.filter((p) => !(urlCache.current.get(p)?.exp! > now));
+    if (need.length) {
+      const { data } = await supabase.storage.from(WISHLIST_BUCKET).createSignedUrls(need, 3600);
+      for (const d of data ?? []) if (d.signedUrl && d.path) urlCache.current.set(d.path, { url: d.signedUrl, exp: now + 50 * 60 * 1000 });
+    }
+    return (p: string | null) => (p ? urlCache.current.get(p)?.url ?? null : null);
   }, []);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    // Picked photos are temporary blob URLs in the preview, so don't keep them across reloads.
-    const json = JSON.stringify(state, (k, v) => (k === 'image' && typeof v === 'string' && v.startsWith('blob:') ? null : v));
-    AsyncStorage.setItem(KEY, json).catch(() => {});
-  }, [state, hydrated]);
-
-  const me = state.members.find((m) => m.id === state.meId) ?? null;
-  const recipient = me && state.drawn ? state.members.find((m) => m.id === state.assign[me.id]) ?? null : null;
-  const readyCount = state.members.filter((m) => m.ready).length;
-  const allReady = state.members.length >= 3 && readyCount === state.members.length;
-
-  const edit = useCallback((fn: (s: State) => State) => setState((s) => fn(s)), []);
-  const patchMe = (s: State, fn: (m: Member) => Member): State => ({
-    ...s,
-    members: s.members.map((m) => (m.id === s.meId ? fn(m) : m)),
+  const toGift = (r: Row, url: (p: string | null) => string | null): Gift => ({
+    id: r.id,
+    title: r.title,
+    description: r.description ?? '',
+    price: r.estimated_price == null ? null : Number(r.estimated_price),
+    imagePath: r.image_path ?? null,
+    imageUrl: url(r.image_path ?? null),
   });
 
-  const actions = useMemo(
-    () => ({
-      signIn(memberId: string) {
-        edit((s) => ({ ...s, meId: memberId }));
-      },
-      /** Preview login: matches a first name or email like "tharun@…". Real auth comes with the backend. */
-      signInWithCredentials(email: string, password: string): Result {
-        const key = email.trim().toLowerCase().split('@')[0].replace(/[^a-z]/g, '');
-        const m = live.current.members.find((x) => x.name.toLowerCase().replace(/[^a-z]/g, '') === key);
+  /** Reloads everything this person is allowed to see. */
+  const refresh = useCallback(async (): Promise<void> => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    try {
+      const meRes = await supabase.rpc('get_me');
+      if (meRes.error) throw meRes.error;
+      const m: Row | undefined = (meRes.data as Row[] | null)?.[0];
+      if (!m) {
+        setMe(null);
+        setStatus('noprofile');
+        return;
+      }
+      const [team, ev, wl, rec] = await Promise.all([
+        supabase.from('members').select('id, display_name, character, ready').order('created_at'),
+        supabase.from('events').select('draw_complete, auto_draw').maybeSingle(),
+        supabase.from('wishlists').select('*').order('slot'),
+        supabase.rpc('get_my_recipient'),
+      ]);
+      for (const r of [team, ev, wl, rec]) if (r.error) throw r.error;
+
+      const wlRows = (wl.data ?? []) as Row[];
+      const url = await signUrls(wlRows.map((r) => r.image_path).filter(Boolean));
+      const recRow: Row | undefined = (rec.data as Row[] | null)?.[0];
+
+      setMe({ id: m.member_id, name: m.display_name, character: m.character, role: m.role, ready: m.ready });
+      setMembers(((team.data ?? []) as Row[]).map((x) => ({ id: x.id, name: x.display_name, character: x.character, ready: x.ready })));
+      setDrawn(!!ev.data?.draw_complete);
+      setAutoDrawState(ev.data?.auto_draw ?? true);
+      setGifts(wlRows.filter((r) => r.member_id === m.member_id).map((r) => toGift(r, url)));
+      setRecipient(
+        recRow
+          ? {
+              id: recRow.member_id,
+              name: recRow.display_name,
+              character: recRow.character,
+              gifts: wlRows.filter((r) => r.member_id === recRow.member_id).map((r) => toGift(r, url)),
+            }
+          : null,
+      );
+      if (m.role === 'admin') {
+        const a = await supabase.rpc('admin_overview');
+        if (a.error) throw a.error;
+        setAdmin(
+          ((a.data ?? []) as Row[]).map((x) => ({
+            id: x.member_id,
+            name: x.display_name,
+            character: x.character,
+            role: x.role,
+            account: x.account,
+            giftCount: x.wishlist_count,
+            ready: x.ready,
+            inviteExpiresAt: x.invite_expires_at,
+          })),
+        );
+      } else setAdmin([]);
+      setStatus('in');
+    } catch (e) {
+      const text = friendly(e);
+      if (text.startsWith('Your session expired')) {
+        await supabase.auth.signOut().catch(() => {});
+        setNotice(text);
+        setStatus('out');
+      } else setNotice(text);
+    } finally {
+      refreshing.current = false;
+    }
+  }, [signUrls]);
+
+  const clear = useCallback(() => {
+    setMe(null);
+    setMembers([]);
+    setGifts([]);
+    setRecipient(null);
+    setAdmin([]);
+    setDrawn(false);
+    urlCache.current.clear();
+  }, []);
+
+  // Session lifecycle: restore on load, follow sign-in / sign-out / reset-link events.
+  useEffect(() => {
+    if (!isConfigured) {
+      setStatus('out');
+      return;
+    }
+    let alive = true;
+    const onSession = (s: Session | null) => {
+      if (!alive) return;
+      if (s) refresh();
+      else {
+        clear();
+        setStatus('out');
+      }
+    };
+    supabase.auth.getSession().then(({ data }) => onSession(data.session));
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === 'PASSWORD_RECOVERY') router.replace('/reset');
+      else if (event === 'SIGNED_OUT') onSession(null);
+      else if (event === 'SIGNED_IN') setTimeout(() => onSession(s), 0); // never await supabase calls inside this callback
+    });
+    return () => {
+      alive = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [refresh, clear]);
+
+  // Keep the team's readiness fresh: poll while signed in, and refresh when the app/tab returns.
+  useEffect(() => {
+    if (status !== 'in') return;
+    const t = setInterval(() => {
+      if (Platform.OS !== 'web' || typeof document === 'undefined' || !document.hidden) refresh();
+    }, 10000);
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && refresh());
+    return () => {
+      clearInterval(t);
+      sub.remove();
+    };
+  }, [status, refresh]);
+
+  const uploadImage = async (memberId: string, uri: string): Promise<string> => {
+    const blob = await (await fetch(uri)).blob();
+    const ext = TYPES[blob.type];
+    if (!ext) throw new Error('Please choose a JPG, PNG or WebP picture.');
+    if (blob.size > MAX_BYTES) throw new Error('That picture is over 5 MB. Try a smaller one.');
+    const path = `${memberId}/${randomId()}.${ext}`;
+    const { error } = await supabase.storage.from(WISHLIST_BUCKET).upload(path, await blob.arrayBuffer(), { contentType: blob.type });
+    if (error) throw error;
+    return path;
+  };
+  const removeImages = (paths: (string | null | undefined)[]) => {
+    const p = paths.filter(Boolean) as string[];
+    if (p.length) supabase.storage.from(WISHLIST_BUCKET).remove(p).catch(() => {});
+  };
+
+  const actions = useMemo(() => {
+    const act = async <T extends object = object>(fn: () => Promise<T | void>): Promise<Result<T>> => {
+      try {
+        const out = await fn();
+        return { ok: true, ...(out ?? {}) } as Result<T>;
+      } catch (e) {
+        return fail(e);
+      }
+    };
+    const rpc = async (name: string, args?: Row) => {
+      const r = await supabase.rpc(name, args);
+      if (r.error) throw r.error;
+      return r.data;
+    };
+    const after = async () => {
+      await refresh();
+    };
+    return {
+      async signIn(email: string, password: string): Promise<Result> {
         if (!email.trim() || !password) return { ok: false, error: 'Please type your email and password.' };
-        if (!m || password.length < 4) return { ok: false, error: "Hmm, that email and password don't match. Try again!" };
-        edit((s) => ({ ...s, meId: m.id }));
-        return { ok: true };
-      },
-      signOut() {
-        edit((s) => ({ ...s, meId: null }));
-      },
-      addGift(g: Omit<Gift, 'id'>): Result {
-        const s = live.current;
-        const mine = s.members.find((m) => m.id === s.meId);
-        if (!mine) return { ok: false, error: 'Please sign in again.' };
-        if (mine.ready || s.drawn) return { ok: false, error: 'Your wishlist is locked.' };
-        if (mine.gifts.length >= 3) return { ok: false, error: 'Only 3 gifts allowed.' };
-        if (mine.gifts.some((x) => x.title.trim().toLowerCase() === g.title.trim().toLowerCase()))
-          return { ok: false, error: 'You already have a gift with that name.' };
-        edit((st) => patchMe(st, (m) => ({ ...m, gifts: [...m.gifts, { ...g, id: gid() }] })));
-        return { ok: true };
-      },
-      updateGift(id: string, g: Omit<Gift, 'id'>): Result {
-        const s = live.current;
-        const mine = s.members.find((m) => m.id === s.meId);
-        if (!mine || mine.ready || s.drawn) return { ok: false, error: 'Your wishlist is locked.' };
-        if (mine.gifts.some((x) => x.id !== id && x.title.trim().toLowerCase() === g.title.trim().toLowerCase()))
-          return { ok: false, error: 'You already have a gift with that name.' };
-        edit((st) => patchMe(st, (m) => ({ ...m, gifts: m.gifts.map((x) => (x.id === id ? { ...g, id } : x)) })));
-        return { ok: true };
-      },
-      deleteGift(id: string): Result {
-        const s = live.current;
-        const mine = s.members.find((m) => m.id === s.meId);
-        if (!mine || mine.ready || s.drawn) return { ok: false, error: 'Your wishlist is locked.' };
-        edit((st) => patchMe(st, (m) => ({ ...m, gifts: m.gifts.filter((x) => x.id !== id) })));
-        return { ok: true };
-      },
-      markReady(): Result {
-        const s = live.current;
-        const mine = s.members.find((m) => m.id === s.meId);
-        if (!mine) return { ok: false, error: 'Please sign in again.' };
-        if (s.drawn) return { ok: false, error: 'The draw is already done.' };
-        if (mine.gifts.length !== 3) return { ok: false, error: 'Add exactly 3 gifts first.' };
-        const next = maybeDraw(patchMe(s, (m) => ({ ...m, ready: true })));
-        edit(() => next);
-        return { ok: true, drawn: next.drawn && !s.drawn };
-      },
-      setCharacter(character: number) {
-        edit((s) => patchMe(s, (m) => ({ ...m, character })));
-      },
-      // ---- admin ----
-      addMember(name: string): Result {
-        const n = name.trim();
-        const s = live.current;
-        if (!n) return { ok: false, error: 'Type a name first.' };
-        if (s.drawn) return { ok: false, error: 'The draw is done, so the team is locked.' };
-        if (s.members.some((m) => m.name.toLowerCase() === n.toLowerCase())) return { ok: false, error: 'Someone with that name is already on the team.' };
-        edit((st) => ({
-          ...st,
-          members: [...st.members, { id: `m${gid()}`, name: n, character: st.members.length % 12, role: 'participant', account: 'not_invited', ready: false, gifts: [] }],
-        }));
-        return { ok: true };
-      },
-      renameMember(id: string, name: string): Result {
-        const n = name.trim();
-        if (!n) return { ok: false, error: 'Type a name first.' };
-        edit((st) => ({ ...st, members: st.members.map((m) => (m.id === id ? { ...m, name: n } : m)) }));
-        return { ok: true };
-      },
-      removeMember(id: string): Result {
-        const s = live.current;
-        if (s.drawn) return { ok: false, error: 'The draw is done, so the team is locked.' };
-        if (id === s.meId) return { ok: false, error: "You can't remove yourself." };
-        edit((st) => ({ ...st, members: st.members.filter((m) => m.id !== id) }));
-        return { ok: true };
-      },
-      /** Preview invite link. The real one carries a one-time token. */
-      inviteLink(id: string): string {
-        edit((st) => ({ ...st, members: st.members.map((m) => (m.id === id && m.account === 'not_invited' ? { ...m, account: 'invited' } : m)) }));
-        const name = live.current.members.find((m) => m.id === id)?.name ?? '';
-        const origin = typeof window !== 'undefined' && window.location ? window.location.origin : 'https://your-app';
-        return `${origin}/join?name=${encodeURIComponent(name)}&id=${id}`;
-      },
-      unlockMember(id: string) {
-        edit((st) => (st.drawn ? st : { ...st, members: st.members.map((m) => (m.id === id ? { ...m, ready: false } : m)) }));
-      },
-      setAutoDraw(autoDraw: boolean) {
-        edit((s) => (s.drawn ? s : maybeDraw({ ...s, autoDraw })));
-      },
-      runDraw(): Result {
-        const s = live.current;
-        if (s.drawn) return { ok: false, error: 'The draw is already done.' };
-        if (!(s.members.length >= 3 && s.members.every((m) => m.ready))) return { ok: false, error: 'Everyone must be ready first.' };
-        edit((st) => ({ ...st, drawn: true, assign: derange(st.members.map((m) => m.id)) }));
-        return { ok: true };
-      },
-      resetEvent(confirm: string): Result {
-        if (confirm !== 'RESET') return { ok: false, error: 'Type RESET to confirm.' };
-        edit((s) => ({ ...s, drawn: false, assign: {}, autoDraw: false, members: s.members.map((m) => ({ ...m, ready: false })) }));
-        return { ok: true };
-      },
-      // ---- preview helpers (removed with the backend) ----
-      previewFillOthers(readyToo: boolean) {
-        edit((s) => {
-          const members = s.members.map((m, i) => {
-            if (m.id === s.meId) return m;
-            const gifts = m.gifts.length === 3 ? m.gifts : sampleGifts(i + 3);
-            return { ...m, gifts, ready: readyToo ? true : m.ready };
-          });
-          return maybeDraw({ ...s, members });
+        return act(async () => {
+          const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+          if (error) throw error;
         });
       },
-      previewReset() {
-        setState(seed());
+      async signUp(token: string, email: string, password: string): Promise<Result<{ needsConfirm: boolean }>> {
+        return act(async () => {
+          const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { data: { invite_token: token } } });
+          if (error) throw error;
+          return { needsConfirm: !data.session };
+        });
       },
-    }),
-    [edit],
-  );
+      async peekInvite(token: string): Promise<{ name: string; character: number } | null> {
+        const { data, error } = await supabase.rpc('peek_invite', { p_token: token });
+        const row: Row | undefined = (data as Row[] | null)?.[0];
+        return error || !row ? null : { name: row.display_name, character: row.character };
+      },
+      async sendReset(email: string): Promise<Result> {
+        return act(async () => {
+          const redirectTo = Platform.OS === 'web' && typeof window !== 'undefined' ? `${window.location.origin}/reset` : undefined;
+          const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+          if (error) throw error;
+        });
+      },
+      async updatePassword(password: string): Promise<Result> {
+        return act(async () => {
+          const { error } = await supabase.auth.updateUser({ password });
+          if (error) throw error;
+        });
+      },
+      async signOut() {
+        await supabase.auth.signOut().catch(() => {});
+        clear();
+        setStatus('out');
+      },
+      refresh,
+      dismissNotice: () => setNotice(null),
 
-  return { ...state, hydrated, me, recipient, readyCount, allReady, ...actions };
+      async setCharacter(character: number) {
+        setMe((m) => (m ? { ...m, character } : m));
+        await rpc('set_my_character', { p_character: character }).catch(() => {});
+        await after();
+      },
+
+      async addGift(g: GiftInput, memberId: string): Promise<Result> {
+        let path: string | null = null;
+        const r = await act(async () => {
+          if (g.newImageUri) path = await uploadImage(memberId, g.newImageUri);
+          const { error } = await supabase.from('wishlists').insert({
+            member_id: memberId,
+            title: g.title,
+            description: g.description || null,
+            estimated_price: g.price,
+            image_path: path,
+          });
+          if (error) throw error;
+        });
+        if (!r.ok) removeImages([path]);
+        await after();
+        return r;
+      },
+      async updateGift(id: string, g: GiftInput, memberId: string, oldPath: string | null): Promise<Result> {
+        let path: string | null = g.keepPath;
+        const r = await act(async () => {
+          if (g.newImageUri) path = await uploadImage(memberId, g.newImageUri);
+          const { error } = await supabase
+            .from('wishlists')
+            .update({ title: g.title, description: g.description || null, estimated_price: g.price, image_path: path })
+            .eq('id', id);
+          if (error) throw error;
+        });
+        if (r.ok && oldPath && oldPath !== path) removeImages([oldPath]);
+        if (!r.ok && g.newImageUri) removeImages([path === g.keepPath ? null : path]);
+        await after();
+        return r;
+      },
+      async deleteGift(gift: Gift): Promise<Result> {
+        const r = await act(async () => {
+          const { error } = await supabase.from('wishlists').delete().eq('id', gift.id);
+          if (error) throw error;
+        });
+        if (r.ok) removeImages([gift.imagePath]);
+        await after();
+        return r;
+      },
+      async markReady(): Promise<Result<{ drawn: boolean }>> {
+        const r = await act(async () => ({ drawn: (await rpc('mark_ready')) === true }));
+        await after();
+        return r;
+      },
+
+      // ---- admin ----
+      async addMember(name: string): Promise<Result> {
+        if (!name.trim()) return { ok: false, error: 'Type a name first.' };
+        const r = await act(() => rpc('admin_add_member', { p_name: name.trim() }));
+        await after();
+        return r;
+      },
+      async renameMember(id: string, name: string): Promise<Result> {
+        if (!name.trim()) return { ok: false, error: 'Type a name first.' };
+        const r = await act(() => rpc('admin_rename_member', { p_member: id, p_name: name.trim() }));
+        await after();
+        return r;
+      },
+      async removeMember(id: string): Promise<Result> {
+        const r = await act(() => rpc('admin_remove_member', { p_member: id }));
+        await after();
+        return r;
+      },
+      /** Returns a join link containing a fresh one-time token. */
+      async createInvite(id: string): Promise<Result<{ url: string }>> {
+        const r = await act(async () => ({ url: inviteUrl(await rpc('admin_create_invite', { p_member: id })) }));
+        await after();
+        return r;
+      },
+      async resetAccount(id: string): Promise<Result<{ url: string }>> {
+        const r = await act(async () => ({ url: inviteUrl(await rpc('admin_reset_account', { p_member: id })) }));
+        await after();
+        return r;
+      },
+      async unlockMember(id: string): Promise<Result> {
+        const r = await act(() => rpc('admin_unlock_member', { p_member: id }));
+        await after();
+        return r;
+      },
+      async setAutoDraw(enabled: boolean): Promise<Result> {
+        const r = await act(() => rpc('admin_set_auto_draw', { p_enabled: enabled }));
+        await after();
+        return r;
+      },
+      async runDraw(): Promise<Result> {
+        const r = await act(() => rpc('admin_run_draw'));
+        await after();
+        return r;
+      },
+      async resetEvent(confirm: string): Promise<Result> {
+        const r = await act(() => rpc('admin_reset_event', { p_confirm: confirm }));
+        await after();
+        return r;
+      },
+    };
+  }, [refresh, clear]);
+
+  const readyCount = members.filter((m) => m.ready).length;
+  const allReady = members.length >= 3 && readyCount === members.length;
+  return { status, me, members, gifts, recipient, drawn, autoDraw, admin, notice, readyCount, allReady, ...actions };
+}
+
+function inviteUrl(token: unknown): string {
+  const origin = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : 'https://YOUR-APP.vercel.app';
+  return `${origin}/join#${String(token)}`;
 }
 
 type Store = ReturnType<typeof useStoreImpl>;

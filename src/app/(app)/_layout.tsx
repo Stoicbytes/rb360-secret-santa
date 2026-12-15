@@ -1,9 +1,9 @@
 import { Redirect, Slot, router, usePathname } from 'expo-router';
-import React, { useState } from 'react';
+import React from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Btn, Sheet, T } from '@/components/ui';
+import { Btn, Card, Screen, T, Toast } from '@/components/ui';
 import { useStore } from '@/data/store';
 import { C, hardShadow } from '@/theme';
 
@@ -14,83 +14,49 @@ const TABS = [
   { path: '/reveal', label: 'Reveal', emoji: '🎅' },
 ] as const;
 
-function PreviewTools() {
-  const { previewFillOthers, previewReset, signOut, drawn } = useStore();
-  const [open, setOpen] = useState(false);
-  const insets = useSafeAreaInsets();
-  return (
-    <>
-      <Pressable
-        accessibilityLabel="Preview tools"
-        onPress={() => setOpen(true)}
-        style={[
-          { position: 'absolute', right: 12, bottom: 96 + insets.bottom, width: 46, height: 46, borderRadius: 23, backgroundColor: C.gold, borderWidth: 3, borderColor: C.ink, alignItems: 'center', justifyContent: 'center', zIndex: 20 },
-          hardShadow(3),
-        ]}
-      >
-        <T size={22}>🧪</T>
-      </Pressable>
-      <Sheet visible={open} onClose={() => setOpen(false)}>
-        <T font="display" size={26} center>
-          🧪 Preview tools
-        </T>
-        <T size={15} center color="#3d5446">
-          Shortcuts for testing the screens. These disappear when the real backend is connected.
-        </T>
-        <Btn
-          label="Fill + ready everyone else"
-          variant="green"
-          onPress={() => {
-            previewFillOthers(true);
-            setOpen(false);
-          }}
-        />
-        <Btn
-          label="Give everyone else 3 gifts"
-          variant="white"
-          onPress={() => {
-            previewFillOthers(false);
-            setOpen(false);
-          }}
-        />
-        <Btn
-          label="Reset all sample data"
-          variant="gold"
-          onPress={() => {
-            previewReset();
-            setOpen(false);
-            router.replace('/');
-          }}
-        />
-        <Btn
-          label="Switch person"
-          variant="white"
-          onPress={() => {
-            signOut();
-            setOpen(false);
-            router.replace('/');
-          }}
-        />
-        <T size={12} center color={C.greyText}>
-          {drawn ? 'The draw has happened.' : 'Tip: ready up yourself last to watch the draw fire!'}
-        </T>
-        <Btn label="Close" variant="dark" small onPress={() => setOpen(false)} />
-      </Sheet>
-    </>
-  );
-}
-
 export default function AppLayout() {
-  const { me } = useStore();
+  const { status, me, notice, dismissNotice, signOut, refresh } = useStore();
   const path = usePathname();
   const insets = useSafeAreaInsets();
-  if (!me) return <Redirect href="/" />;
+
+  React.useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(dismissNotice, 4000);
+    return () => clearTimeout(t);
+  }, [notice, dismissNotice]);
+
+  if (status === 'loading') return <View style={{ flex: 1, backgroundColor: C.forest }} />;
+  if (status === 'out') return <Redirect href="/" />;
+  if (status === 'noprofile' || !me) {
+    return (
+      <Screen nav={false}>
+        <Card tone="red" style={{ marginTop: 60 }}>
+          <T font="display" size={26} center>
+            Your login isn't linked yet 🔗
+          </T>
+          <T size={16} center>
+            You're signed in, but not connected to a team member. Ask Deva for a fresh invite link.
+          </T>
+          <Btn label="Try again" variant="white" onPress={refresh} />
+          <Btn
+            label="Log out"
+            variant="dark"
+            small
+            onPress={async () => {
+              await signOut();
+              router.replace('/');
+            }}
+          />
+        </Card>
+      </Screen>
+    );
+  }
 
   const tabs = me.role === 'admin' ? [...TABS, { path: '/admin', label: 'Admin', emoji: '🛠️' }] : TABS;
   return (
     <View style={{ flex: 1, backgroundColor: C.forest }}>
       <Slot />
-      <PreviewTools />
+      <Toast message={notice} />
       <Animated.View
         entering={FadeInUp.delay(200).springify()}
         style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingBottom: Math.max(insets.bottom, 10), paddingHorizontal: 10 }}

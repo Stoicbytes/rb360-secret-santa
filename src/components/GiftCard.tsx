@@ -34,8 +34,8 @@ export function GiftArt({ gift, index, size = 84 }: { gift: Gift; index: number;
         overflow: 'hidden',
       }}
     >
-      {gift.image ? (
-        <Image source={{ uri: gift.image }} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityLabel={`Photo of ${gift.title}`} />
+      {gift.imageUrl ? (
+        <Image source={{ uri: gift.imageUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityLabel={`Photo of ${gift.title}`} />
       ) : (
         <T size={size * 0.5}>{emojiFor(gift.title, index)}</T>
       )}

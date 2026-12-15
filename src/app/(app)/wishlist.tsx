@@ -12,13 +12,24 @@ import { C } from '@/theme';
 const MAX_BYTES = 5 * 1024 * 1024;
 const OK_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-type Draft = { id: string | null; title: string; description: string; price: string; image: string | null };
-const EMPTY: Draft = { id: null, title: '', description: '', price: '', image: null };
+type Draft = {
+  id: string | null;
+  title: string;
+  description: string;
+  price: string;
+  /** What the preview shows: a fresh local pick, or the existing signed URL. */
+  preview: string | null;
+  newImageUri: string | null;
+  keepPath: string | null;
+  oldPath: string | null;
+};
+const EMPTY: Draft = { id: null, title: '', description: '', price: '', preview: null, newImageUri: null, keepPath: null, oldPath: null };
 
 export default function Wishlist() {
-  const { me, drawn, addGift, updateGift, deleteGift, markReady } = useStore();
+  const { me, gifts, drawn, addGift, updateGift, deleteGift, markReady } = useStore();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<{ title?: string; price?: string; image?: string; form?: string }>({});
+  const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<Gift | null>(null);
   const [askReady, setAskReady] = useState(false);
   const [boom, setBoom] = useState(0);
@@ -26,7 +37,7 @@ export default function Wishlist() {
   if (!me) return null;
 
   const locked = me.ready || drawn;
-  const count = me.gifts.length;
+  const count = gifts.length;
 
   const openNew = () => {
     setErrors({});
@@ -34,7 +45,16 @@ export default function Wishlist() {
   };
   const openEdit = (g: Gift) => {
     setErrors({});
-    setDraft({ id: g.id, title: g.title, description: g.description, price: g.price == null ? '' : String(g.price), image: g.image });
+    setDraft({
+      id: g.id,
+      title: g.title,
+      description: g.description,
+      price: g.price == null ? '' : String(g.price),
+      preview: g.imageUrl,
+      newImageUri: null,
+      keepPath: g.imagePath,
+      oldPath: g.imagePath,
+    });
   };
 
   const pickImage = async () => {
@@ -45,14 +65,14 @@ export default function Wishlist() {
       if (a.mimeType && !OK_TYPES.includes(a.mimeType)) return setErrors((e) => ({ ...e, image: 'Please choose a JPG, PNG or WebP picture.' }));
       if (a.fileSize && a.fileSize > MAX_BYTES) return setErrors((e) => ({ ...e, image: 'That picture is over 5 MB. Try a smaller one.' }));
       setErrors((e) => ({ ...e, image: undefined }));
-      setDraft((d) => (d ? { ...d, image: a.uri } : d));
+      setDraft((d) => (d ? { ...d, preview: a.uri, newImageUri: a.uri, keepPath: null } : d));
     } catch {
       setErrors((e) => ({ ...e, image: "Couldn't open your photos. Please try again." }));
     }
   };
 
-  const save = () => {
-    if (!draft) return;
+  const save = async () => {
+    if (!draft || saving) return;
     const next: typeof errors = {};
     const title = draft.title.trim();
     if (!title) next.title = 'Give your gift a name.';
@@ -63,16 +83,18 @@ export default function Wishlist() {
       if (!Number.isFinite(price) || price < 0 || price > 1000000) next.price = 'Enter a price in rupees, like 499.';
     }
     if (next.title || next.price) return setErrors(next);
-    const body = { title, description: draft.description.trim().slice(0, 500), price, image: draft.image };
-    const r = draft.id ? updateGift(draft.id, body) : addGift(body);
+    const body = { title, description: draft.description.trim().slice(0, 500), price, newImageUri: draft.newImageUri, keepPath: draft.keepPath };
+    setSaving(true);
+    const r = draft.id ? await updateGift(draft.id, body, me.id, draft.oldPath) : await addGift(body, me.id);
+    setSaving(false);
     if (!r.ok) return setErrors({ form: r.error });
     setDraft(null);
     toast.show(draft.id ? 'Gift updated ✨' : 'Gift added! 🎁');
   };
 
-  const ready = () => {
+  const ready = async () => {
     setAskReady(false);
-    const r = markReady();
+    const r = await markReady();
     if (!r.ok) return toast.show(r.error);
     setBoom((b) => b + 1);
     if (r.drawn) setTimeout(() => router.replace('/reveal'), 1200);
@@ -99,7 +121,7 @@ export default function Wishlist() {
       ) : null}
 
       {slots.map((i) => {
-        const g = me.gifts[i];
+        const g = gifts[i];
         if (g)
           return (
             <GiftCard key={g.id} gift={g} index={i} delay={i * 70} onEdit={locked ? undefined : () => openEdit(g)} onDelete={locked ? undefined : () => setDeleting(g)} />
@@ -131,7 +153,7 @@ export default function Wishlist() {
         </Card>
       ) : null}
 
-      <Sheet visible={!!draft} onClose={() => setDraft(null)}>
+      <Sheet visible={!!draft} onClose={() => !saving && setDraft(null)}>
         {draft ? (
           <>
             <T font="display" size={26} center>
@@ -144,10 +166,10 @@ export default function Wishlist() {
               <T font="bold" size={14}>
                 Reference photo (optional)
               </T>
-              {draft.image ? (
+              {draft.preview ? (
                 <View style={{ alignItems: 'center', gap: 8 }}>
-                  <Image source={{ uri: draft.image }} style={{ width: 160, height: 160, borderRadius: 18, borderWidth: 3, borderColor: C.ink }} accessibilityLabel="Selected photo preview" />
-                  <Btn label="Remove photo" small variant="white" onPress={() => setDraft({ ...draft, image: null })} />
+                  <Image source={{ uri: draft.preview }} style={{ width: 160, height: 160, borderRadius: 18, borderWidth: 3, borderColor: C.ink }} accessibilityLabel="Selected photo preview" />
+                  <Btn label="Remove photo" small variant="white" onPress={() => setDraft({ ...draft, preview: null, newImageUri: null, keepPath: null })} />
                 </View>
               ) : (
                 <Btn label="📷 Choose a photo" variant="white" onPress={pickImage} />
@@ -166,8 +188,8 @@ export default function Wishlist() {
                 {errors.form}
               </T>
             ) : null}
-            <Btn label={draft.id ? 'Save changes' : 'Add to wishlist'} onPress={save} />
-            <Btn label="Cancel" variant="white" small onPress={() => setDraft(null)} />
+            <Btn label={saving ? 'Saving…' : draft.id ? 'Save changes' : 'Add to wishlist'} onPress={save} disabled={saving} />
+            <Btn label="Cancel" variant="white" small onPress={() => setDraft(null)} disabled={saving} />
           </>
         ) : null}
       </Sheet>
@@ -177,12 +199,13 @@ export default function Wishlist() {
         title="Delete this gift? 🗑️"
         body={deleting ? `"${deleting.title}" will be removed from your wishlist.` : ''}
         yes="Yes, delete it"
-        onYes={() => {
-          if (deleting) {
-            const r = deleteGift(deleting.id);
+        onYes={async () => {
+          const g = deleting;
+          setDeleting(null);
+          if (g) {
+            const r = await deleteGift(g);
             toast.show(r.ok ? 'Gift deleted' : r.error);
           }
-          setDeleting(null);
         }}
         onClose={() => setDeleting(null)}
       />

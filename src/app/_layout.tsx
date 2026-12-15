@@ -3,7 +3,9 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Card, Screen, T } from '@/components/ui';
 import { StoreProvider, useStore } from '@/data/store';
+import { isConfigured } from '@/lib/supabase';
 import { C } from '@/theme';
 
 /** Web: pull the cartoon fonts from Google Fonts. Native uses the system font. */
@@ -21,8 +23,22 @@ function useWebFonts() {
 }
 
 function Shell() {
-  const { hydrated } = useStore();
-  if (!hydrated) return <View style={{ flex: 1, backgroundColor: C.forest }} />;
+  const { status } = useStore();
+  if (!isConfigured) {
+    return (
+      <Screen nav={false}>
+        <Card tone="gold" style={{ marginTop: 60 }}>
+          <T font="display" size={28} center>
+            Not connected yet 🔌
+          </T>
+          <T size={16} center>
+            This app needs its Supabase keys. Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY, then rebuild.
+          </T>
+        </Card>
+      </Screen>
+    );
+  }
+  if (status === 'loading') return <View style={{ flex: 1, backgroundColor: C.forest }} />;
   return <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: C.forest } }} />;
 }
 

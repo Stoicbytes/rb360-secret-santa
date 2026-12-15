@@ -66,11 +66,6 @@ export default function Team() {
                 {m.name}
                 {m.id === me.id ? ' (you)' : ''}
               </T>
-              {m.role === 'admin' ? (
-                <T font="bold" size={12} color={C.redDark}>
-                  Event admin 👑
-                </T>
-              ) : null}
             </View>
             <Pill label={m.ready ? 'Ready ✓' : 'Waiting…'} tone={m.ready ? 'green' : 'grey'} />
           </Animated.View>

@@ -1,37 +1,45 @@
-import { Redirect, router } from 'expo-router';
+import { Redirect } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Character } from '@/components/Character';
 import { Floaty } from '@/components/Effects';
-import { Btn, Card, Confirm, Field, Screen, T, Toast, useToast } from '@/components/ui';
+import { Btn, Card, Field, Screen, Sheet, T, Toast, useToast } from '@/components/ui';
 import { useStore } from '@/data/store';
 import { C } from '@/theme';
 
 export default function Login() {
-  const { me, members, signInWithCredentials, signIn } = useStore();
+  const { status, notice, signIn, sendReset } = useStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [forgot, setForgot] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetError, setResetError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
 
-  if (me) return <Redirect href="/home" />;
+  if (status === 'in' || status === 'noprofile') return <Redirect href="/home" />;
 
-  const submit = () => {
+  const submit = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
-    setTimeout(() => {
-      const r = signInWithCredentials(email, password);
-      setBusy(false);
-      if (!r.ok) setError(r.error);
-      else router.replace('/home');
-    }, 450);
+    const r = await signIn(email, password);
+    setBusy(false);
+    if (!r.ok) setError(r.error);
+  };
+
+  const sendLink = async () => {
+    if (!resetEmail.trim()) return setResetError('Type your email first.');
+    setResetError(null);
+    const r = await sendReset(resetEmail);
+    if (!r.ok) return setResetError(r.error);
+    setForgot(false);
+    toast.show('If that email has an account, a reset link is on its way 📬');
   };
 
   return (
     <Screen nav={false}>
-      <Toast message={toast.msg} />
+      <Toast message={toast.msg ?? notice} />
       <View style={{ alignItems: 'center', paddingTop: 18, gap: 4 }}>
         <Floaty amount={10} tilt={4} duration={1800}>
           <T size={92}>🎅</T>
@@ -51,15 +59,7 @@ export default function Login() {
         <T font="display" size={24}>
           Hop in, elf!
         </T>
-        <Field
-          label="Email"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="you@company.com"
-          autoCapitalize="none"
-          keyboardType="email-address"
-          autoComplete="email"
-        />
+        <Field label="Email" value={email} onChangeText={setEmail} placeholder="you@company.com" autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
         <Field
           label="Password"
           value={password}
@@ -71,7 +71,15 @@ export default function Login() {
           error={error}
         />
         <Btn label={busy ? 'Checking the list…' : "Let's go! 🎁"} onPress={submit} disabled={busy} />
-        <Pressable onPress={() => setForgot(true)} accessibilityRole="link" style={{ alignSelf: 'center', padding: 6 }}>
+        <Pressable
+          onPress={() => {
+            setResetEmail(email);
+            setResetError(null);
+            setForgot(true);
+          }}
+          accessibilityRole="link"
+          style={{ alignSelf: 'center', padding: 6 }}
+        >
           <T font="bold" size={15} color={C.redDark} style={{ textDecorationLine: 'underline' }}>
             Forgot your password?
           </T>
@@ -81,54 +89,17 @@ export default function Login() {
         </T>
       </Card>
 
-      <Card tone="gold" delay={300}>
-        <T font="display" size={20}>
-          🧪 Preview mode
+      <Sheet visible={forgot} onClose={() => setForgot(false)}>
+        <T font="display" size={26} center>
+          Reset your password 📬
         </T>
-        <T size={14} color="#5a4a10">
-          Real logins arrive with the backend. For now, tap a teammate to explore the app as them. (Typing a first name like "tharun" with any 4+ character password also works.)
+        <T size={15} center color="#3d5446">
+          Type your email and we'll send you a link to choose a new password.
         </T>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 4 }}>
-          {members.map((m) => (
-            <Pressable
-              key={m.id}
-              accessibilityLabel={`Preview as ${m.name}`}
-              onPress={() => {
-                signIn(m.id);
-                router.replace('/home');
-              }}
-              style={({ pressed }) => ({ alignItems: 'center', width: 78, transform: [{ scale: pressed ? 0.92 : 1 }] })}
-            >
-              <Character index={m.character} size={58} />
-              <T font="bold" size={12} center numberOfLines={1}>
-                {m.name}
-              </T>
-              {m.role === 'admin' ? (
-                <T font="bold" size={10} color={C.redDark}>
-                  ADMIN
-                </T>
-              ) : null}
-            </Pressable>
-          ))}
-        </View>
-      </Card>
-
-      <Confirm
-        visible={forgot}
-        title="Reset link on its way? 📬"
-        body={
-          email.trim()
-            ? `We'll email a reset link to ${email.trim()} (backend coming soon, nothing is sent in preview).`
-            : 'Type your email above first, then tap this again.'
-        }
-        yes="Send the link"
-        yesVariant="gold"
-        onYes={() => {
-          setForgot(false);
-          if (email.trim()) toast.show('Preview only: no email sent 📬');
-        }}
-        onClose={() => setForgot(false)}
-      />
+        <Field label="Email" value={resetEmail} onChangeText={setResetEmail} autoCapitalize="none" keyboardType="email-address" error={resetError} onSubmitEditing={sendLink} />
+        <Btn label="Send the link" variant="gold" onPress={sendLink} />
+        <Btn label="Cancel" variant="white" small onPress={() => setForgot(false)} />
+      </Sheet>
     </Screen>
   );
 }
