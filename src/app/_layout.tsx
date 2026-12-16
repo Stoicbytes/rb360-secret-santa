@@ -22,6 +22,21 @@ function useWebFonts() {
   }, []);
 }
 
+/** Web: pin #root to the viewport so the green frame fills the screen on Android browsers. */
+function useWebViewportFix() {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (document.getElementById('rb360-viewport')) return;
+    const style = document.createElement('style');
+    style.id = 'rb360-viewport';
+    style.textContent = `
+      html, body { background: ${C.forest}; overscroll-behavior: none; }
+      #root { position: fixed; inset: 0; height: auto; overflow: hidden; }
+    `;
+    document.head.appendChild(style);
+  }, []);
+}
+
 function Shell() {
   const { status } = useStore();
   if (!isConfigured) {
@@ -44,6 +59,7 @@ function Shell() {
 
 export default function RootLayout() {
   useWebFonts();
+  useWebViewportFix();
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
