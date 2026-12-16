@@ -32,66 +32,58 @@ async function drawn() {
   return { db, deva, users, santaOf, recipientOf, missions };
 }
 
-test('mission flow: Santa asks, recipient sets it, Santa accepts, does it, recipient confirms', async () => {
+test('mission flow: Santa gives a task, the recipient sees it, Santa marks it completed', async () => {
   const { db, users, santaOf, recipientOf, missions } = await drawn();
   const r = users[0];
   const s = santaOf(r);
   assert.equal(recipientOf(s), r);
 
-  const [{ request_mission: id }] = await db.as(s.uid, 'select request_mission()');
-  let [mine] = await missions(r);
-  assert.deepEqual([mine.role, mine.status, mine.body], ['receiver', 'requested', null]);
+  const [{ id }] = await db.as(s.uid, 'select give_mission($1) as id', ['  Sing me a song 🎤  ']);
+  const [mine] = await missions(r);
+  assert.deepEqual([mine.id, mine.role, mine.status, mine.body], [id, 'receiver', 'assigned', 'Sing me a song 🎤']);
+  const [his] = await missions(s);
+  assert.deepEqual([his.id, his.role, his.status], [id, 'santa', 'assigned']);
 
-  await db.as(r.uid, 'select assign_mission($1)', ['  Sing me a song 🎤  ']);
-  [mine] = await missions(r);
-  assert.deepEqual([mine.id, mine.status, mine.body], [id, 'assigned', 'Sing me a song 🎤'], 'the request was answered, not duplicated');
-  assert.equal((await missions(r)).length, 1);
-
-  await fails(db.as(r.uid, 'select respond_mission($1, true)', [id]), /MISSION_NOT_FOUND/);
-  await fails(db.as(s.uid, 'select finish_mission($1)', [id]), /MISSION_BAD_STATE/);
-  await db.as(s.uid, 'select respond_mission($1, true)', [id]);
-  await fails(db.as(r.uid, 'select confirm_mission($1)', [id]), /MISSION_BAD_STATE/);
-  await db.as(s.uid, 'select finish_mission($1)', [id]);
-  await fails(db.as(s.uid, 'select confirm_mission($1)', [id]), /MISSION_NOT_FOUND/);
-  await db.as(r.uid, 'select confirm_mission($1)', [id]);
+  await fails(db.as(r.uid, 'select complete_mission($1)', [id]), /MISSION_NOT_FOUND/);
+  await db.as(s.uid, 'select complete_mission($1)', [id]);
+  assert.equal((await missions(r))[0].status, 'completed');
   assert.equal((await missions(s))[0].status, 'completed');
-  assert.deepEqual((await missions(s))[0].role, 'santa');
+  await fails(db.as(s.uid, 'select complete_mission($1)', [id]), /MISSION_BAD_STATE/);
+  await fails(db.as(s.uid, 'select cancel_mission($1)', [id]), /MISSION_BAD_STATE/);
 });
 
-test('Santa can reject; only one mission is open at a time; at most 6 a day', async () => {
+test('Santa gives at most 3 tasks in total; taken-back tasks do not use one up', async () => {
   const { db, users, santaOf, missions } = await drawn();
   const r = users[1];
   const s = santaOf(r);
-  const assign = (t) => db.as(r.uid, 'select assign_mission($1) as id', [t]).then((x) => x[0].id);
+  const give = (t) => db.as(s.uid, 'select give_mission($1) as id', [t]).then((x) => x[0].id);
 
-  const a = await assign('Do a silly dance');
-  await fails(assign('Another one'), /MISSION_ALREADY_OPEN/);
-  await fails(db.as(s.uid, 'select request_mission()'), /MISSION_ALREADY_OPEN/);
-  await db.as(s.uid, 'select respond_mission($1, false)', [a]);
-  assert.equal((await missions(r))[0].status, 'rejected');
-  await fails(db.as(s.uid, 'select finish_mission($1)', [a]), /MISSION_BAD_STATE/);
-
-  await fails(assign('   '), /MISSION_TEXT/);
-  await fails(assign('x'.repeat(141)), /MISSION_TEXT/);
-  for (let i = 0; i < 5; i++) {
-    const id = await assign(`Task ${i}`);
-    await db.as(s.uid, 'select respond_mission($1, false)', [id]);
-  }
-  await fails(assign('One too many'), /MISSION_LIMIT/);
+  await fails(give('   '), /MISSION_TEXT/);
+  await fails(give('x'.repeat(141)), /MISSION_TEXT/);
+  const a = await give('Do a silly dance');
+  const b = await give('Tell me a joke');
+  await db.as(s.uid, 'select cancel_mission($1)', [b]);
+  const c = await give('Draw me a doodle');
+  const d = await give('Wear something red');
+  await fails(give('One too many'), /MISSION_LIMIT/);
+  await db.as(s.uid, 'select complete_mission($1)', [a]);
+  await db.as(s.uid, 'select complete_mission($1)', [c]);
+  await db.as(s.uid, 'select complete_mission($1)', [d]);
+  await fails(give('Still too many'), /MISSION_LIMIT/);
+  assert.equal((await missions(r)).filter((m) => m.status === 'completed').length, 3);
+  assert.equal((await missions(r)).filter((m) => m.status === 'cancelled').length, 1);
 });
 
-test('cancelling: Santa takes back a request, recipient takes back an unaccepted task', async () => {
-  const { db, users, santaOf, missions } = await drawn();
+test('the recipient cannot give, complete or cancel tasks', async () => {
+  const { db, users, santaOf } = await drawn();
   const r = users[2];
   const s = santaOf(r);
-  const [{ request_mission: q }] = await db.as(s.uid, 'select request_mission()');
-  await fails(db.as(r.uid, 'select cancel_mission($1)', [q]), /MISSION_BAD_STATE/);
-  await db.as(s.uid, 'select cancel_mission($1)', [q]);
-  const [{ id: a }] = await db.as(r.uid, 'select assign_mission($1) as id', ['Wave at me']);
-  await fails(db.as(s.uid, 'select cancel_mission($1)', [a]), /MISSION_BAD_STATE/);
-  await db.as(s.uid, 'select respond_mission($1, true)', [a]);
-  await fails(db.as(r.uid, 'select cancel_mission($1)', [a]), /MISSION_BAD_STATE/);
-  assert.equal((await missions(r)).filter((m) => m.status === 'cancelled').length, 1);
+  const [{ id }] = await db.as(s.uid, 'select give_mission($1) as id', ['Wave at me']);
+  await fails(db.as(r.uid, 'select cancel_mission($1)', [id]), /MISSION_NOT_FOUND/);
+  await fails(db.as(r.uid, 'select complete_mission($1)', [id]), /MISSION_NOT_FOUND/);
+  // r's own recipient is someone else, so r giving a task creates one for that person, not for s.
+  const [{ id: other }] = await db.as(r.uid, 'select give_mission($1) as id', ['Hello']);
+  await fails(db.as(s.uid, 'select complete_mission($1)', [other]), /MISSION_NOT_FOUND/);
 });
 
 test('missions never reveal who the Santa is, and nobody else can see or touch them', async () => {
@@ -99,25 +91,24 @@ test('missions never reveal who the Santa is, and nobody else can see or touch t
   const r = users[3];
   const s = santaOf(r);
   const bystander = users.find((u) => u !== r && u !== s && u !== deva);
-  const [{ id }] = await db.as(r.uid, 'select assign_mission($1) as id', ['Secret handshake']);
+  const [{ id }] = await db.as(s.uid, 'select give_mission($1) as id', ['Secret handshake']);
 
   const row = (await missions(r))[0];
   assert.deepEqual(Object.keys(row).sort(), ['body', 'created_at', 'id', 'role', 'status', 'updated_at']);
   assert.equal((await missions(bystander)).length, 0);
   assert.equal((await missions(deva)).length, deva === s ? 1 : 0, 'the admin sees nothing unless he is a party');
-  await fails(db.as(bystander.uid, 'select respond_mission($1, true)', [id]), /MISSION_NOT_FOUND/);
+  await fails(db.as(bystander.uid, 'select complete_mission($1)', [id]), /MISSION_NOT_FOUND/);
   await fails(db.as(bystander.uid, 'select cancel_mission($1)', [id]), /MISSION_NOT_FOUND/);
   for (const u of [r, s, deva, bystander]) await fails(db.as(u.uid, 'select * from missions'), /permission denied/);
   await fails(db.as(null, 'select * from get_my_missions()'), /permission denied/);
-  await fails(db.as(null, 'select request_mission()'), /permission denied/);
+  await fails(db.as(null, `select give_mission('hi')`), /permission denied/);
   await fails(db.as(r.uid, `update missions set status = 'completed'`), /permission denied/);
 });
 
 test('before the draw there are no missions', async () => {
   const db = await createDb();
   const deva = await db.signUp('d@t.test', await db.adminToken());
-  await fails(db.as(deva, 'select request_mission()'), /NO_ASSIGNMENT/);
-  await fails(db.as(deva, `select assign_mission('hi')`), /NO_ASSIGNMENT/);
+  await fails(db.as(deva, `select give_mission('hi')`), /NO_ASSIGNMENT/);
 });
 
 test('the reveal stays locked, even for the admin, until its time; opening is permanent', async () => {
@@ -131,10 +122,8 @@ test('the reveal stays locked, even for the admin, until its time; opening is pe
   // one completed mission to count on the leaderboard
   const r = users[4];
   const s = santaOf(r);
-  const [{ id }] = await db.as(r.uid, 'select assign_mission($1) as id', ['Compliment me']);
-  await db.as(s.uid, 'select respond_mission($1, true)', [id]);
-  await db.as(s.uid, 'select finish_mission($1)', [id]);
-  await db.as(r.uid, 'select confirm_mission($1)', [id]);
+  const [{ id }] = await db.as(s.uid, 'select give_mission($1) as id', ['Compliment me']);
+  await db.as(s.uid, 'select complete_mission($1)', [id]);
 
   await db.as(deva.uid, 'select admin_set_reveal_at(now())');
   await fails(db.as(deva.uid, `select admin_set_reveal_at(now() + interval '1 day')`), /REVEAL_ALREADY_OPEN/);
@@ -150,8 +139,7 @@ test('the reveal stays locked, even for the admin, until its time; opening is pe
     assert.deepEqual(rev.map((x) => x.place).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   }
   assert.equal(owner.length, 12);
-  await fails(db.as(r.uid, 'select request_mission()'), /MISSIONS_CLOSED/);
-  await fails(db.as(r.uid, `select assign_mission('late')`), /MISSIONS_CLOSED/);
+  await fails(db.as(s.uid, `select give_mission('late')`), /MISSIONS_CLOSED/);
   assert.equal((await missions(r)).length, 1);
 });
 
@@ -196,7 +184,7 @@ test('gift sharing: only after the reveal, team only, own posts only, limited', 
 test('resetting the event clears missions and gift posts', async () => {
   const { db, deva, users, santaOf } = await drawn();
   const r = users[5];
-  await db.as(r.uid, 'select assign_mission($1)', ['Hum a tune']);
+  await db.as(r.uid, 'select give_mission($1)', ['Hum a tune']);
   await db.as(deva.uid, 'select admin_set_reveal_at(now())');
   await db.as(r.uid, `select post_gift('hi', null)`);
   await db.as(deva.uid, `select admin_reset_event('RESET')`);
@@ -217,10 +205,8 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   const { db, deva, users, santaOf, missions } = await drawn();
   const complete = async (r, text) => {
     const s = santaOf(r);
-    const [{ id }] = await db.as(r.uid, 'select assign_mission($1) as id', [text]);
-    await db.as(s.uid, 'select respond_mission($1, true)', [id]);
-    await db.as(s.uid, 'select finish_mission($1)', [id]);
-    await db.as(r.uid, 'select confirm_mission($1)', [id]);
+    const [{ id }] = await db.as(s.uid, 'select give_mission($1) as id', [text]);
+    await db.as(s.uid, 'select complete_mission($1)', [id]);
     return s;
   };
   const board = (u) => db.as(u.uid, 'select * from get_leaderboard()');
@@ -237,10 +223,8 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   const r2 = others.find((u) => u !== r1);
   const r3 = null;
   const first = await complete(r1, 'one');
-  const again = await db.as(r1.uid, 'select assign_mission($1) as id', ['two']).then(async ([{ id }]) => {
-    await db.as(first.uid, 'select respond_mission($1, true)', [id]);
-    await db.as(first.uid, 'select finish_mission($1)', [id]);
-    await db.as(r1.uid, 'select confirm_mission($1)', [id]);
+  const again = await db.as(first.uid, 'select give_mission($1) as id', ['two']).then(async ([{ id }]) => {
+    await db.as(first.uid, 'select complete_mission($1)', [id]);
     return first;
   });
   assert.equal(again, first);

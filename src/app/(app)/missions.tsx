@@ -18,29 +18,10 @@ const IDEAS = [
   'Wear something red today ❤️',
   'Send me a Christmas riddle 🎄',
 ];
-
-const SANTA_STATE: Record<string, { label: string; tone: 'green' | 'grey' | 'gold' | 'red' | 'sky' }> = {
-  requested: { label: 'Waiting for a task ⏳', tone: 'grey' },
-  assigned: { label: 'New task! 👀', tone: 'gold' },
-  accepted: { label: 'Accepted ✅', tone: 'sky' },
-  rejected: { label: 'You passed 🙅', tone: 'grey' },
-  done: { label: 'Waiting to be confirmed ⏳', tone: 'sky' },
-  completed: { label: 'Completed 🌟', tone: 'green' },
-  cancelled: { label: 'Cancelled', tone: 'grey' },
-};
-const RECEIVER_STATE: Record<string, { label: string; tone: 'green' | 'grey' | 'gold' | 'red' | 'sky' }> = {
-  requested: { label: 'Your Santa wants a task! 🎅', tone: 'gold' },
-  assigned: { label: 'Waiting for your Santa ⏳', tone: 'sky' },
-  accepted: { label: 'Santa accepted 🤫', tone: 'sky' },
-  rejected: { label: 'Santa passed 😅', tone: 'grey' },
-  done: { label: 'Santa says it is done! 🎉', tone: 'gold' },
-  completed: { label: 'Completed 🌟', tone: 'green' },
-  cancelled: { label: 'Cancelled', tone: 'grey' },
-};
-const OPEN = ['requested', 'assigned', 'accepted', 'done'];
+const MAX_TASKS = 3;
 
 export default function Missions() {
-  const { me, drawn, missions, leaderboard, revealOpen, requestMission, assignMission, respondMission, finishMission, confirmMission, cancelMission } = useStore();
+  const { me, drawn, missions, leaderboard, revealOpen, giveMission, completeMission, cancelMission } = useStore();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -59,18 +40,18 @@ export default function Missions() {
             Missions are coming!
           </T>
           <T size={16} center color="#2f4a5e">
-            Once everyone has their Secret Santa person, the fun begins: set little tasks for your own Santa, and do secret tasks for your person.
+            Once everyone has their Secret Santa person, the fun begins: give 3 little tasks to your person, and watch for the ones your own Santa sends you.
           </T>
         </Card>
       </Screen>
     );
   }
 
-  const mine = missions.filter((m) => m.role === 'receiver');
-  const santa = missions.filter((m) => m.role === 'santa');
-  const receiverOpen = mine.some((m) => OPEN.includes(m.status));
-  const santaOpen = santa.some((m) => OPEN.includes(m.status));
-  const waitingForMe = mine.find((m) => m.status === 'requested');
+  // Taken-back tasks and tasks from the old flow that were never finished are not shown.
+  const shown = (role: 'santa' | 'receiver') => missions.filter((m) => m.role === role && (m.status === 'assigned' || m.status === 'completed'));
+  const fromMySanta = shown('receiver');
+  const given = shown('santa');
+  const left = MAX_TASKS - given.length;
 
   const run = async (fn: () => Promise<{ ok: boolean; error?: string }>, okMsg: string) => {
     if (busy) return;
@@ -86,12 +67,12 @@ export default function Missions() {
     if (!t) return setError('Type the task first.');
     if (t.length > 140) return setError('Keep it under 140 characters.');
     setBusy(true);
-    const r = await assignMission(t);
+    const r = await giveMission(t);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setWriting(false);
     setText('');
-    toast.show('Task sent to your Santa! 🤫');
+    toast.show('Task sent! 🤫');
   };
 
   return (
@@ -102,113 +83,91 @@ export default function Missions() {
       {revealOpen ? (
         <Card tone="gold" delay={0}>
           <T font="bold" size={15} center>
-            🎄 The big reveal is open, so no new missions. You can still finish and confirm open ones!
+            🎄 The big reveal is open, so no new tasks. You can still mark finished ones as completed!
           </T>
           <Btn label="See the big reveal" variant="green" small onPress={() => router.push('/christmas')} />
         </Card>
       ) : null}
 
-      <Card tone="cream" delay={40}>
+      <Card tone="mint" delay={40}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <Floaty amount={5} tilt={6}>
             <T size={40}>🎅</T>
           </Floaty>
           <View style={{ flex: 1 }}>
             <T font="display" size={22}>
-              Tasks for my Santa
+              Tasks I give
             </T>
-            <T size={13} color={C.greyText}>
-              You pick the task. You never find out who does it!
+            <T size={13} color="#2c5a40">
+              Give your person up to {MAX_TASKS} tasks. Tick each one off when they have done it. Stay sneaky, never say it was you!
             </T>
           </View>
         </View>
+        <Pill label={`${given.length} of ${MAX_TASKS} given`} tone={left === 0 ? 'green' : 'gold'} />
 
-        {waitingForMe ? (
-          <Card tone="gold" style={{ padding: 12 }}>
-            <T font="bold" size={15}>
-              👀 Your Santa asked you for a task!
-            </T>
-            <Btn label="Write one now" small onPress={() => { setError(null); setText(''); setWriting(true); }} />
-          </Card>
-        ) : null}
-
-        {mine.length === 0 ? (
-          <T size={15} color={C.greyText}>
-            No tasks yet. Set one and see who surprises you!
+        {given.length === 0 ? (
+          <T size={15} color="#2c5a40">
+            No tasks yet. Think of something fun and kind!
           </T>
         ) : null}
-        {mine.map((m) => {
-          const s = RECEIVER_STATE[m.status];
-          return (
-            <View key={m.id} style={{ borderWidth: 3, borderColor: C.ink, borderRadius: 18, padding: 12, gap: 8, backgroundColor: '#fff' }}>
-              <T font="bold" size={16}>
-                {m.body ?? 'Waiting for you to write a task…'}
-              </T>
-              <Pill label={s.label} tone={s.tone} />
-              {m.status === 'done' ? (
-                <Btn label="Yes, it happened! ✅" variant="green" small disabled={busy} onPress={() => setAskDone(m)} />
-              ) : null}
-              {m.status === 'assigned' ? (
-                <Btn label="Take it back" variant="white" small disabled={busy} onPress={() => run(() => cancelMission(m.id), 'Task taken back')} />
-              ) : null}
-            </View>
-          );
-        })}
+        {given.map((m) => (
+          <View key={m.id} style={{ borderWidth: 3, borderColor: C.ink, borderRadius: 18, padding: 12, gap: 8, backgroundColor: '#fff' }}>
+            <T font="bold" size={16}>
+              {m.body}
+            </T>
+            <Pill label={m.status === 'completed' ? 'Completed 🌟' : 'Waiting for them to do it ⏳'} tone={m.status === 'completed' ? 'green' : 'sky'} />
+            {m.status === 'assigned' ? (
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Btn label="They did it! ✅" variant="green" small style={{ flex: 1 }} disabled={busy} onPress={() => setAskDone(m)} />
+                <Btn label="Take back" variant="white" small style={{ flex: 1 }} disabled={busy} onPress={() => run(() => cancelMission(m.id), 'Task taken back')} />
+              </View>
+            ) : null}
+          </View>
+        ))}
 
-        {!receiverOpen && !revealOpen ? (
-          <Btn label="Set a task for my Santa 🎯" onPress={() => { setError(null); setText(''); setWriting(true); }} />
+        {left > 0 && !revealOpen ? (
+          <Btn
+            label={`Give a task 🎯 (${left} left)`}
+            variant="gold"
+            disabled={busy}
+            onPress={() => { setError(null); setText(''); setWriting(true); }}
+          />
         ) : null}
+        <T size={12} color="#2c5a40">
+          Only tasks you mark completed count for points. Scores are secret, but the leaderboard below shows who was ahead at midnight.
+        </T>
       </Card>
 
-      <Card tone="mint" delay={100}>
+      <Card tone="cream" delay={100}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <Floaty amount={5} tilt={6}>
             <T size={40}>🥷</T>
           </Floaty>
           <View style={{ flex: 1 }}>
             <T font="display" size={22}>
-              My secret missions
+              Tasks from my Santa
             </T>
-            <T size={13} color="#2c5a40">
-              Tasks from your person. Stay sneaky, never say it was you!
+            <T size={13} color={C.greyText}>
+              Your Secret Santa sends you tasks. You never find out who it is!
             </T>
           </View>
         </View>
 
-        {santa.length === 0 ? (
-          <T size={15} color="#2c5a40">
-            Nothing yet. Ask your person for a task when you feel like a challenge.
+        {fromMySanta.length === 0 ? (
+          <T size={15} color={C.greyText}>
+            Nothing yet. Your Santa will send you something fun soon 👀
           </T>
         ) : null}
-        {santa.map((m) => {
-          const s = SANTA_STATE[m.status];
-          return (
-            <View key={m.id} style={{ borderWidth: 3, borderColor: C.ink, borderRadius: 18, padding: 12, gap: 8, backgroundColor: '#fff' }}>
-              <T font="bold" size={16}>
-                {m.body ?? 'You asked for a task. Waiting for them to write one…'}
-              </T>
-              <Pill label={s.label} tone={s.tone} />
-              {m.status === 'assigned' ? (
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Btn label="Accept 💪" variant="green" small style={{ flex: 1 }} disabled={busy} onPress={() => run(() => respondMission(m.id, true), "Accepted! Don't get caught 🤫")} />
-                  <Btn label="Pass 🙅" variant="white" small style={{ flex: 1 }} disabled={busy} onPress={() => run(() => respondMission(m.id, false), 'No problem, passed.')} />
-                </View>
-              ) : null}
-              {m.status === 'accepted' ? (
-                <Btn label="I did it! 🤫" variant="gold" small disabled={busy} onPress={() => run(() => finishMission(m.id), 'Nice! Now wait for them to confirm.')} />
-              ) : null}
-              {m.status === 'requested' ? (
-                <Btn label="Cancel request" variant="white" small disabled={busy} onPress={() => run(() => cancelMission(m.id), 'Request cancelled')} />
-              ) : null}
-            </View>
-          );
-        })}
-
-        {!santaOpen && !revealOpen ? (
-          <Btn label="Ask my person for a task 🙋" variant="gold" disabled={busy} onPress={() => run(requestMission, 'Asked! They will write one soon.')} />
-        ) : null}
-        <T size={12} color="#2c5a40">
-          Only tasks your person confirms count for points. Scores are secret, but the leaderboard below shows who was ahead at midnight.
+        {fromMySanta.map((m) => (
+          <View key={m.id} style={{ borderWidth: 3, borderColor: C.ink, borderRadius: 18, padding: 12, gap: 8, backgroundColor: '#fff' }}>
+            <T font="bold" size={16}>
+              {m.body}
+            </T>
+            <Pill label={m.status === 'completed' ? 'Completed 🌟' : 'New task! Go do it 👀'} tone={m.status === 'completed' ? 'green' : 'gold'} />
+          </View>
+        ))}
+        <T size={12} color={C.greyText}>
+          Once you have done a task, your Santa marks it completed.
         </T>
       </Card>
 
@@ -248,10 +207,10 @@ export default function Missions() {
 
       <Sheet visible={writing} onClose={() => !busy && setWriting(false)}>
         <T font="display" size={26} center>
-          Task for your Santa 🎯
+          Task for your person 🎯
         </T>
         <T size={14} center color="#3d5446">
-          Anything fun and kind. Your Santa can say no, so keep it friendly.
+          Anything fun and kind. They will not know it is from you.
         </T>
         <Field label="The task" value={text} maxLength={140} multiline onChangeText={(v) => { setText(v); setError(null); }} placeholder="e.g. Sing me a Christmas song 🎤" error={error} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -265,14 +224,14 @@ export default function Missions() {
 
       <Confirm
         visible={!!askDone}
-        title="Did it really happen? 🎉"
-        body={askDone ? `"${askDone.body}"\nConfirm only if your Santa really did it. It counts as a point for them.` : ''}
-        yes="Yes, confirm!"
+        title="Did they really do it? 🎉"
+        body={askDone ? `"${askDone.body}"\nMark it completed only if your person really did it. It counts as a point for you.` : ''}
+        yes="Yes, completed!"
         yesVariant="green"
         onYes={() => {
           const m = askDone;
           setAskDone(null);
-          if (m) run(() => confirmMission(m.id), 'Confirmed! 🌟');
+          if (m) run(() => completeMission(m.id), 'Completed! 🌟');
         }}
         onClose={() => setAskDone(null)}
       />

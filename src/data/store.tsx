@@ -431,32 +431,17 @@ function useStoreImpl() {
       },
 
       // ---- secret missions ----
-      /** Santa asks his person to set him a task. */
-      async requestMission(): Promise<Result> {
-        const r = await act(() => rpc('request_mission'));
-        await after();
-        return r;
-      },
-      /** The recipient sets a task for their (unknown) Santa. */
-      async assignMission(text: string): Promise<Result> {
+      /** Santa gives his person a task. At most 3 in total. */
+      async giveMission(text: string): Promise<Result> {
         if (!text.trim()) return { ok: false, error: 'Type the task first.' };
         if (text.trim().length > 140) return { ok: false, error: 'Keep it under 140 characters.' };
-        const r = await act(() => rpc('assign_mission', { p_body: text.trim() }));
+        const r = await act(() => rpc('give_mission', { p_body: text.trim() }));
         await after();
         return r;
       },
-      async respondMission(id: string, accept: boolean): Promise<Result> {
-        const r = await act(() => rpc('respond_mission', { p_id: id, p_accept: accept }));
-        await after();
-        return r;
-      },
-      async finishMission(id: string): Promise<Result> {
-        const r = await act(() => rpc('finish_mission', { p_id: id }));
-        await after();
-        return r;
-      },
-      async confirmMission(id: string): Promise<Result> {
-        const r = await act(() => rpc('confirm_mission', { p_id: id }));
+      /** Santa marks a task completed once his person has done it. */
+      async completeMission(id: string): Promise<Result> {
+        const r = await act(() => rpc('complete_mission', { p_id: id }));
         await after();
         return r;
       },
