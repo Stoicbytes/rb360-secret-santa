@@ -34,6 +34,7 @@ export async function createDb() {
   await pg.exec(read('../supabase/migrations/0004_daily_leaderboard.sql'));
   await pg.exec(read('../supabase/migrations/0005_santa_gives_tasks.sql'));
   await pg.exec(read('../supabase/migrations/0006_member_photos.sql'));
+  await pg.exec(read('../supabase/migrations/0007_reset_from_scratch.sql'));
 
   /** Run one statement as an API caller. `uid` null means signed out. */
   const as = (uid, sql, params = []) => pg.transaction(async (tx) => {

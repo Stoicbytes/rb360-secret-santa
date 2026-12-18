@@ -548,7 +548,13 @@ function useStoreImpl() {
         return r;
       },
       async resetEvent(confirm: string): Promise<Result> {
+        // Read the photo files before the reset so they can be deleted afterwards (the admin's own stays).
+        const { data: pr } = await supabase.from('members').select('id, photo_path').not('photo_path', 'is', null);
+        const { data: mine } = await supabase.rpc('get_me');
+        const myId = (mine as Row[] | null)?.[0]?.member_id;
+        const photos = ((pr ?? []) as Row[]).filter((x) => x.id !== myId).map((x) => x.photo_path as string);
         const r = await act(() => rpc('admin_reset_event', { p_confirm: confirm }));
+        if (r.ok) removeImages(photos, PROFILE_BUCKET);
         await after();
         return r;
       },

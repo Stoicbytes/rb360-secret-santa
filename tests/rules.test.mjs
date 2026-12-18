@@ -163,7 +163,7 @@ test('Deva can add people, hold the draw, unlock, remove, reset login and reset 
   await fails(admin(`select admin_reset_event('yes')`), /CONFIRMATION_REQUIRED/);
   await admin(`select admin_reset_event('RESET')`);
   assert.equal((await admin('select * from get_my_recipient()')).length, 0);
-  assert.equal((await db.pg.query('select * from wishlists')).rows.length, 33);
+  assert.equal((await db.pg.query('select * from wishlists')).rows.length, 3, "only the admin's wishlist survives a reset");
 });
 
 test('200 draws: always a valid derangement, recipients evenly spread', async () => {

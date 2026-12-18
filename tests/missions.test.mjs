@@ -251,19 +251,38 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   void r3;
 });
 
-test('a reset after a trial run restores the reveal date and closes the draw', async () => {
+test('a reset restores the reveal date and sends everyone but the admin back to scratch', async () => {
   const { db, deva, users } = await drawn();
+  const others = users.filter((u) => u !== deva);
   await db.as(deva.uid, 'select admin_set_reveal_at(now())');
-  assert.equal((await db.as(users[0].uid, 'select * from reveal_info()'))[0].is_open, true);
+  assert.equal((await db.as(deva.uid, 'select * from reveal_info()'))[0].is_open, true);
   await db.as(deva.uid, `select admin_reset_event('RESET')`);
-  const [info] = await db.as(users[0].uid, 'select * from reveal_info()');
+
+  const [info] = await db.as(deva.uid, 'select * from reveal_info()');
   assert.equal(info.is_open, false);
   assert.equal(new Date(info.reveal_at).toISOString(), '2026-12-23T18:30:00.000Z');
   assert.equal((await db.pg.query('select auto_draw, draw_complete from events')).rows[0].auto_draw, false);
-  assert.equal((await db.pg.query('select count(*)::int n from wishlists')).rows[0].n, 36, 'wishlists are kept');
-  await fails(db.as(users[0].uid, 'select * from get_leaderboard()'), /EVENT_NOT_STARTED/);
+  await fails(db.as(deva.uid, 'select * from get_leaderboard()'), /EVENT_NOT_STARTED/);
+
+  // The admin keeps login and wishlist; everyone else keeps only their name.
+  const wl = (await db.pg.query('select member_id from wishlists')).rows;
+  assert.equal(wl.length, 3);
+  assert.ok(wl.every((r) => r.member_id === deva.member), "only the admin's wishlist is kept");
+  assert.equal((await db.pg.query('select count(*)::int n from members')).rows[0].n, 12, 'names stay on the team');
+  assert.equal((await db.pg.query('select count(*)::int n from profiles')).rows[0].n, 1, 'only the admin keeps a login');
+  assert.equal((await db.pg.query('select count(*)::int n from members where ready')).rows[0].n, 0);
+  for (const u of others) assert.equal((await db.as(u.uid, 'select * from members')).length, 0, 'old logins see nothing');
+  const rows = await db.as(deva.uid, 'select * from admin_overview()');
+  assert.ok(rows.filter((r) => r.member_id !== deva.member).every((r) => r.account === 'not_invited' && r.wishlist_count === 0));
+
   // and the real game can begin again
-  for (const u of users) await db.as(u.uid, 'select mark_ready()');
+  for (const u of others) {
+    const [{ admin_create_invite: t }] = await db.as(deva.uid, 'select admin_create_invite($1)', [u.member]);
+    u.uid = await db.signUp(`again-${u.member}@t.test`, t);
+    for (let i = 1; i <= 3; i++) await db.as(u.uid, 'insert into wishlists (member_id, title) values ($1, $2)', [u.member, `${u.name} ${i}`]);
+    await db.as(u.uid, 'select mark_ready()');
+  }
+  await db.as(deva.uid, 'select mark_ready()');
   await db.as(deva.uid, 'select admin_run_draw()');
   assert.equal((await db.pg.query('select count(*)::int n from assignments')).rows[0].n, 12);
 });

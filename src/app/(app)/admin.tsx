@@ -262,7 +262,7 @@ export default function Admin() {
           Danger zone ⚠️
         </T>
         <T size={14} color="#5c2323">
-          Resetting is for after a trial run. It wipes the draw, missions, scores and shared gifts, restores the big reveal date, and makes everyone ready up again. Wishlists and accounts are kept.
+          Resetting starts the game from scratch. It wipes the draw, missions, scores and shared gifts and restores the big reveal date. Everyone except you also loses their login, wishlist and photo; their names stay, so you just send each person a new invite link. Your own login and wishlist are kept.
         </T>
         <Btn
           label="Reset the event"
@@ -358,7 +358,7 @@ export default function Admin() {
           Reset the whole event? 💥
         </T>
         <T size={15} center color="#3d5446">
-          This erases the draw and makes everyone ready up again. Type RESET to confirm.
+          This erases the draw, and every teammate's login, wishlist and photo (you keep yours). They will each need a new invite link. This can't be undone. Type RESET to confirm.
         </T>
         <Field label="Type RESET" value={resetText} onChangeText={setResetText} autoCapitalize="characters" error={resetError} />
         <Btn
