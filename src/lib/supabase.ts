@@ -21,6 +21,7 @@ export const supabase = createClient(isConfigured ? url : 'http://localhost:5432
 
 export const WISHLIST_BUCKET = 'wishlist-images';
 export const GIFT_BUCKET = 'gift-photos';
+export const PROFILE_BUCKET = 'profile-photos';
 
 const MESSAGES: Record<string, string> = {
   WISHLIST_LOCKED: 'Your wishlist is locked.',

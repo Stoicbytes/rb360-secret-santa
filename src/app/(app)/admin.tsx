@@ -1,6 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { Redirect } from 'expo-router';
 import React, { useState } from 'react';
+import * as ImagePicker from 'expo-image-picker';
 import { View } from 'react-native';
 import { Character } from '@/components/Character';
 import { Header } from '@/components/Header';
@@ -32,6 +33,7 @@ export default function Admin() {
   const [resetError, setResetError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const photoOf = (id: string) => s.members.find((x) => x.id === id);
 
   if (!me) return null;
   if (me.role !== 'admin') return <Redirect href="/home" />;
@@ -41,6 +43,23 @@ export default function Admin() {
   const wishlistsDone = rows.filter((m) => m.giftCount === 3).length;
   const readyCount = rows.filter((m) => m.ready).length;
   const allReady = total >= 3 && readyCount === total;
+
+  const pickPhoto = async (m: AdminRow) => {
+    if (busy) return;
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, allowsEditing: true, aspect: [1, 1] });
+    if (res.canceled || !res.assets[0]) return;
+    setBusy(true);
+    const r = await s.setMemberPhoto(m.id, res.assets[0].uri, photoOf(m.id)?.photoPath ?? null);
+    setBusy(false);
+    toast.show(r.ok ? `${m.name}'s photo is set 📸` : r.error);
+  };
+  const removePhoto = async (m: AdminRow) => {
+    if (busy) return;
+    setBusy(true);
+    const r = await s.setMemberPhoto(m.id, null, photoOf(m.id)?.photoPath ?? null);
+    setBusy(false);
+    toast.show(r.ok ? `${m.name}'s photo removed` : r.error);
+  };
 
   const add = async () => {
     if (busy) return;
@@ -123,7 +142,7 @@ export default function Admin() {
                 .sort((a, b) => (s.scores[b.id]?.completed ?? 0) - (s.scores[a.id]?.completed ?? 0) || a.name.localeCompare(b.name))
                 .map((m) => (
                   <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <Character index={m.character} size={32} />
+                    <Character index={m.character} photo={photoOf(m.id)?.photoUrl} size={32} />
                     <T font="bold" size={16} style={{ flex: 1 }} numberOfLines={1}>
                       {m.name}
                     </T>
@@ -152,7 +171,7 @@ export default function Admin() {
           return (
             <View key={m.id} style={{ gap: 8, paddingVertical: 10, borderTopWidth: 2, borderColor: '#e7dfc4' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Character index={m.character} size={44} />
+                <Character index={m.character} photo={photoOf(m.id)?.photoUrl} size={44} />
                 <View style={{ flex: 1 }}>
                   <T font="display" size={19} numberOfLines={1}>
                     {m.name}
@@ -170,6 +189,8 @@ export default function Admin() {
                   <Btn small variant="gold" label={m.account === 'invited' ? 'New invite link' : 'Invite 🔗'} onPress={() => invite(m)} />
                 ) : null}
                 <Btn small variant="white" label="Rename" onPress={() => setRenaming({ m, name: m.name })} />
+                <Btn small variant="white" label={photoOf(m.id)?.photoPath ? 'Change photo 📸' : 'Add photo 📸'} disabled={busy} onPress={() => pickPhoto(m)} />
+                {photoOf(m.id)?.photoPath ? <Btn small variant="white" label="Remove photo" disabled={busy} onPress={() => removePhoto(m)} /> : null}
                 {m.ready && !drawn ? (
                   <Btn
                     small

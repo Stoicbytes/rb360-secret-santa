@@ -10,7 +10,7 @@ import type { Session } from '@supabase/supabase-js';
 import { router } from 'expo-router';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { GIFT_BUCKET, WISHLIST_BUCKET, friendly, isConfigured, supabase } from '@/lib/supabase';
+import { GIFT_BUCKET, PROFILE_BUCKET, WISHLIST_BUCKET, friendly, isConfigured, supabase } from '@/lib/supabase';
 
 export type Gift = {
   id: string;
@@ -20,9 +20,9 @@ export type Gift = {
   imagePath: string | null;
   imageUrl: string | null;
 };
-export type Me = { id: string; name: string; character: number; role: 'participant' | 'admin'; ready: boolean };
-export type Member = { id: string; name: string; character: number; ready: boolean };
-export type Recipient = { id: string; name: string; character: number; gifts: Gift[] };
+export type Me = { id: string; name: string; character: number; photoUrl: string | null; role: 'participant' | 'admin'; ready: boolean };
+export type Member = { id: string; name: string; character: number; photoUrl: string | null; photoPath: string | null; ready: boolean };
+export type Recipient = { id: string; name: string; character: number; photoUrl: string | null; gifts: Gift[] };
 export type AdminRow = {
   id: string;
   name: string;
@@ -183,7 +183,7 @@ function useStoreImpl() {
         return;
       }
       const [team, ev, wl, rec] = await Promise.all([
-        supabase.from('members').select('id, display_name, character, ready').order('created_at'),
+        supabase.from('members').select('id, display_name, character, photo_path, ready').order('created_at'),
         supabase.from('events').select('draw_complete, auto_draw').maybeSingle(),
         supabase.from('wishlists').select('*').order('slot'),
         supabase.rpc('get_my_recipient'),
@@ -193,9 +193,21 @@ function useStoreImpl() {
       const wlRows = (wl.data ?? []) as Row[];
       const url = await signUrls(wlRows.map((r) => r.image_path).filter(Boolean));
       const recRow: Row | undefined = (rec.data as Row[] | null)?.[0];
+      const teamRows = (team.data ?? []) as Row[];
+      const photo = await signUrls(teamRows.map((x) => x.photo_path).filter(Boolean), PROFILE_BUCKET);
+      const photoOfId = (id: string) => photo(teamRows.find((x) => x.id === id)?.photo_path ?? null);
 
-      setMe({ id: m.member_id, name: m.display_name, character: m.character, role: m.role, ready: m.ready });
-      setMembers(((team.data ?? []) as Row[]).map((x) => ({ id: x.id, name: x.display_name, character: x.character, ready: x.ready })));
+      setMe({ id: m.member_id, name: m.display_name, character: m.character, photoUrl: photoOfId(m.member_id), role: m.role, ready: m.ready });
+      setMembers(
+        teamRows.map((x) => ({
+          id: x.id,
+          name: x.display_name,
+          character: x.character,
+          photoUrl: photo(x.photo_path ?? null),
+          photoPath: x.photo_path ?? null,
+          ready: x.ready,
+        })),
+      );
       setDrawn(!!ev.data?.draw_complete);
       setAutoDrawState(ev.data?.auto_draw ?? true);
       setGifts(wlRows.filter((r) => r.member_id === m.member_id).map((r) => toGift(r, url)));
@@ -205,6 +217,7 @@ function useStoreImpl() {
               id: recRow.member_id,
               name: recRow.display_name,
               character: recRow.character,
+              photoUrl: photoOfId(recRow.member_id),
               gifts: wlRows.filter((r) => r.member_id === recRow.member_id).map((r) => toGift(r, url)),
             }
           : null,
@@ -442,6 +455,18 @@ function useStoreImpl() {
       /** Santa marks a task completed once his person has done it. */
       async completeMission(id: string): Promise<Result> {
         const r = await act(() => rpc('complete_mission', { p_id: id }));
+        await after();
+        return r;
+      },
+      /** Admin only: set (uri) or remove (null) a teammate's profile photo. */
+      async setMemberPhoto(memberId: string, uri: string | null, oldPath: string | null): Promise<Result> {
+        const path = uri ? await uploadImage(memberId, uri, PROFILE_BUCKET).catch((e) => e as Error) : '';
+        if (path instanceof Error) return fail(path);
+        const r = await act(async () => {
+          const old = await rpc('admin_set_member_photo', { p_member: memberId, p_path: path });
+          removeImages([typeof old === 'string' ? old : oldPath], PROFILE_BUCKET);
+        });
+        if (!r.ok && path) removeImages([path], PROFILE_BUCKET);
         await after();
         return r;
       },

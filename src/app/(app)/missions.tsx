@@ -21,7 +21,7 @@ const IDEAS = [
 const MAX_TASKS = 3;
 
 export default function Missions() {
-  const { me, drawn, missions, leaderboard, revealOpen, giveMission, completeMission, cancelMission } = useStore();
+  const { me, members, drawn, missions, leaderboard, revealOpen, giveMission, completeMission, cancelMission } = useStore();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -196,7 +196,7 @@ export default function Missions() {
             <T size={22} style={{ width: 34 }} center>
               {r.place === 1 ? '🥇' : r.place === 2 ? '🥈' : r.place === 3 ? '🥉' : `${r.place}`}
             </T>
-            <Character index={r.character} size={34} />
+            <Character index={r.character} photo={members.find((x) => x.name === r.name)?.photoUrl} size={34} />
             <T font="bold" size={16} style={{ flex: 1 }} numberOfLines={1}>
               {r.name}
               {r.name === me.name ? ' (you)' : ''}

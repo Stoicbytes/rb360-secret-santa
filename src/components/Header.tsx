@@ -11,7 +11,7 @@ export function Header({ title, subtitle }: { title: string; subtitle?: string }
   const [ask, setAsk] = useState(false);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 6 }}>
-      {me ? <Character index={me.character} size={52} /> : null}
+      {me ? <Character index={me.character} photo={me.photoUrl} size={52} /> : null}
       <View style={{ flex: 1 }}>
         <T font="display" size={28} color={C.cream} numberOfLines={1}>
           {title}

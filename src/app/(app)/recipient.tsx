@@ -19,7 +19,7 @@ export default function Recipient() {
     <Screen>
       <View style={{ alignItems: 'center', gap: 4, paddingTop: 6 }}>
         <Floaty amount={6} tilt={3}>
-          <Character index={recipient.character} size={110} />
+          <Character index={recipient.character} photo={recipient.photoUrl} size={110} />
         </Floaty>
         <T font="display" size={32} color={C.gold} center>
           {recipient.name}'s wishlist

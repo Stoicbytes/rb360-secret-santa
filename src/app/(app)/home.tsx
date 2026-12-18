@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
 import React from 'react';
-import { Pressable, View } from 'react-native';
-import { Character } from '@/components/Character';
+import { View } from 'react-native';
 import { Floaty } from '@/components/Effects';
 import { Header } from '@/components/Header';
 import { Btn, Card, Pill, ProgressBar, Screen, T } from '@/components/ui';
@@ -24,7 +23,7 @@ function Dots({ filled }: { filled: number }) {
 }
 
 export default function Home() {
-  const { me, members, gifts, readyCount, drawn, setCharacter } = useStore();
+  const { me, members, gifts, readyCount, drawn } = useStore();
   if (!me) return null;
   const waiting = members.length - readyCount;
 
@@ -96,33 +95,6 @@ export default function Home() {
           <Btn label="Open missions" variant="gold" small onPress={() => router.replace('/missions')} />
         </Card>
       ) : null}
-
-      <Card delay={300}>
-        <T font="display" size={22}>
-          Pick your look 🎨
-        </T>
-        <T size={14} color={C.greyText}>
-          Your cartoon shows up on the team page.
-        </T>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
-          {Array.from({ length: 12 }, (_, i) => (
-            <Pressable
-              key={i}
-              accessibilityLabel={`Character ${i + 1}`}
-              onPress={() => setCharacter(i)}
-              style={({ pressed }) => ({
-                padding: 3,
-                borderRadius: 40,
-                borderWidth: 3,
-                borderColor: me.character === i ? C.red : 'transparent',
-                transform: [{ scale: pressed ? 0.9 : me.character === i ? 1.08 : 1 }],
-              })}
-            >
-              <Character index={i} size={54} />
-            </Pressable>
-          ))}
-        </View>
-      </Card>
     </Screen>
   );
 }

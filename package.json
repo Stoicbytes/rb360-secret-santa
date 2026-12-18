@@ -37,7 +37,7 @@
     "web": "expo start --web",
     "build:web": "expo export --platform web",
     "typecheck": "tsc --noEmit",
-    "test:db": "node --test tests/rules.test.mjs tests/missions.test.mjs"
+    "test:db": "node --test tests/rules.test.mjs tests/missions.test.mjs tests/photos.test.mjs"
   },
   "private": true
 }

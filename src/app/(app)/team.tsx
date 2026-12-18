@@ -54,11 +54,11 @@ export default function Team() {
           >
             {m.ready ? (
               <Floaty amount={3} duration={1200 + (i % 4) * 150}>
-                <Character index={m.character} size={50} />
+                <Character index={m.character} photo={m.photoUrl} size={50} />
               </Floaty>
             ) : (
               <View style={{ opacity: 0.55 }}>
-                <Character index={m.character} size={50} />
+                <Character index={m.character} photo={m.photoUrl} size={50} />
               </View>
             )}
             <View style={{ flex: 1 }}>

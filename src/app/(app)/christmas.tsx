@@ -211,7 +211,7 @@ export default function Christmas() {
               return (
                 <Animated.View key={p.id} entering={ZoomIn.springify()} style={{ borderWidth: 3, borderColor: C.ink, borderRadius: 18, padding: 10, gap: 8, backgroundColor: '#fff' }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    {who ? <Character index={who.character} size={36} /> : null}
+                    {who ? <Character index={who.character} photo={who.photoUrl} size={36} /> : null}
                     <T font="bold" size={15} style={{ flex: 1 }}>
                       {who?.name ?? 'A teammate'}
                     </T>

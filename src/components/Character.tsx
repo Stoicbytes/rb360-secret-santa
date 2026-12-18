@@ -1,4 +1,5 @@
 import React from 'react';
+import { Image, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Polygon, Rect } from 'react-native-svg';
 
 const INK = '#10281b';
@@ -120,7 +121,15 @@ function Hat({ kind, color }: { kind: string; color: string }) {
   }
 }
 
-export function Character({ index, size = 64, ring = true }: { index: number; size?: number; ring?: boolean }) {
+/** Shows the member's photo when the admin has set one, otherwise their cartoon. */
+export function Character({ index, size = 64, ring = true, photo }: { index: number; size?: number; ring?: boolean; photo?: string | null }) {
+  if (photo) {
+    return (
+      <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: Math.max(2, size / 34), borderColor: INK, overflow: 'hidden', backgroundColor: '#fff' }}>
+        <Image source={{ uri: photo }} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityLabel="Profile photo" />
+      </View>
+    );
+  }
   const s = SPECS[((index % 12) + 12) % 12];
   const ginger = s.hat === 'gingerbread';
   return (
