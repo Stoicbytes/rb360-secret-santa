@@ -364,7 +364,7 @@ export default function Admin() {
         <Btn
           label="Reset event"
           onPress={async () => {
-            const r = await s.resetEvent(resetText.trim());
+            const r = await s.resetEvent(resetText.trim().toUpperCase());
             if (!r.ok) return setResetError(r.error);
             setReset(false);
             toast.show('Event reset');
