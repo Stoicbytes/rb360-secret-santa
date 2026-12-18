@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { Character } from '@/components/Character';
 import { Header } from '@/components/Header';
 import { Btn, Card, Confirm, Field, Pill, ProgressBar, Screen, Sheet, T, Toast, useToast } from '@/components/ui';
-import { AdminRow, useStore } from '@/data/store';
+import { AdminRow, DraftPair, useStore } from '@/data/store';
 import { C } from '@/theme';
 
 const ACCOUNT = {
@@ -27,6 +27,8 @@ export default function Admin() {
   const [resetting, setResetting] = useState<AdminRow | null>(null);
   const [renaming, setRenaming] = useState<{ m: AdminRow; name: string } | null>(null);
   const [askDraw, setAskDraw] = useState(false);
+  const [pairs, setPairs] = useState<DraftPair[] | null>(null);
+  const [shuffling, setShuffling] = useState(false);
   const [askReveal, setAskReveal] = useState(false);
   const [reset, setReset] = useState(false);
   const [resetText, setResetText] = useState('');
@@ -44,6 +46,28 @@ export default function Admin() {
   const readyCount = rows.filter((m) => m.ready).length;
   const allReady = total >= 3 && readyCount === total;
 
+  const shuffle = async () => {
+    if (shuffling) return;
+    setShuffling(true);
+    const r = await s.previewDraw();
+    setShuffling(false);
+    if (!r.ok) return toast.show(r.error);
+    setPairs(r.pairs);
+  };
+  const closeDraw = () => {
+    if (pairs) s.discardDraft();
+    setPairs(null);
+    setAskDraw(false);
+  };
+  const startEvent = async () => {
+    if (shuffling) return;
+    setShuffling(true);
+    const r = await s.runDraw();
+    setShuffling(false);
+    setPairs(null);
+    setAskDraw(false);
+    toast.show(r.ok ? 'The event has started! 🎉' : r.error);
+  };
   const pickPhoto = async (m: AdminRow) => {
     if (busy) return;
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, allowsEditing: true, aspect: [1, 1] });
@@ -340,19 +364,46 @@ export default function Admin() {
         }}
         onClose={() => setResetting(null)}
       />
-      <Confirm
-        visible={askDraw}
-        title="Start the event? 🚀"
-        body="This picks everyone's Secret Santa person at random and lets everyone see theirs. It can't be re-run unless you reset the event."
-        yes="Start it!"
-        yesVariant="green"
-        onYes={async () => {
-          setAskDraw(false);
-          const r = await s.runDraw();
-          toast.show(r.ok ? 'The event has started! 🎉' : r.error);
-        }}
-        onClose={() => setAskDraw(false)}
-      />
+      <Sheet visible={askDraw} onClose={closeDraw}>
+        <T font="display" size={26} center>
+          Start the event? 🚀
+        </T>
+        {pairs ? (
+          <>
+            <T size={14} center color="#3d5446">
+              Here are the Secret Santas. Shuffle as often as you like, then start. Everyone will see their own person as soon as you do. Keep it secret! 🤫
+            </T>
+            {pairs.map((p) => {
+              const g = s.members.find((x) => x.name === p.giver);
+              const r = s.members.find((x) => x.name === p.recipient);
+              return (
+                <View key={p.giver} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Character index={p.giverCharacter} photo={g?.photoUrl} size={34} />
+                  <T font="bold" size={15} style={{ flex: 1 }} numberOfLines={1}>
+                    {p.giver}
+                  </T>
+                  <T size={18}>🎁➜</T>
+                  <T font="bold" size={15} style={{ flex: 1, textAlign: 'right' }} numberOfLines={1}>
+                    {p.recipient}
+                  </T>
+                  <Character index={p.recipientCharacter} photo={r?.photoUrl} size={34} />
+                </View>
+              );
+            })}
+            <Btn label={shuffling ? 'Shuffling…' : 'Shuffle again 🔀'} variant="gold" disabled={shuffling} onPress={shuffle} />
+            <Btn label="Start with these 🚀" variant="green" disabled={shuffling} onPress={startEvent} />
+          </>
+        ) : (
+          <>
+            <T size={14} center color="#3d5446">
+              Starting picks everyone's Secret Santa person and lets everyone see theirs. It can't be re-run unless you reset the event. You can look at the pairs first and shuffle, or start without seeing them. Remember you play too, so looking will show you your own Santa.
+            </T>
+            <Btn label={shuffling ? 'Shuffling…' : 'Show me the Santas 👀'} variant="gold" disabled={shuffling} onPress={shuffle} />
+            <Btn label="Start without looking 🙈" variant="green" disabled={shuffling} onPress={startEvent} />
+          </>
+        )}
+        <Btn label="Cancel" variant="white" small disabled={shuffling} onPress={closeDraw} />
+      </Sheet>
       <Sheet visible={reset} onClose={() => setReset(false)}>
         <T font="display" size={24} center>
           Reset the whole event? 💥

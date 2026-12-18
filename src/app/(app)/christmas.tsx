@@ -92,6 +92,7 @@ export default function Christmas() {
   }
 
   const byName = (id: string) => members.find((m) => m.id === id);
+  const photoOf = (name: string) => members.find((m) => m.name === name)?.photoUrl;
   const ranking = [...reveal].sort((a, b) => a.place - b.place);
 
   const pick = async () => {
@@ -154,7 +155,7 @@ export default function Christmas() {
               <Card tone={r.giver === me.name ? 'gold' : 'cream'} style={{ padding: 12 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <View style={{ alignItems: 'center', width: 82 }}>
-                    <Character index={r.giverCharacter} size={56} />
+                    <Character index={r.giverCharacter} photo={photoOf(r.giver)} size={56} />
                     <T font="bold" size={13} center numberOfLines={1}>
                       {r.giver}
                     </T>
@@ -166,7 +167,7 @@ export default function Christmas() {
                     <T size={26}>🎁➜</T>
                   </View>
                   <View style={{ alignItems: 'center', width: 82 }}>
-                    <Character index={r.recipientCharacter} size={56} />
+                    <Character index={r.recipientCharacter} photo={photoOf(r.recipient)} size={56} />
                     <T font="bold" size={13} center numberOfLines={1}>
                       {r.recipient}
                     </T>
@@ -185,7 +186,7 @@ export default function Christmas() {
                 <T size={22} style={{ width: 34 }} center>
                   {r.place === 1 ? '🥇' : r.place === 2 ? '🥈' : r.place === 3 ? '🥉' : `${r.place}`}
                 </T>
-                <Character index={r.giverCharacter} size={30} />
+                <Character index={r.giverCharacter} photo={photoOf(r.giver)} size={30} />
                 <T font="bold" size={16} style={{ flex: 1 }} numberOfLines={1}>
                   {r.giver}
                 </T>

@@ -55,7 +55,7 @@ function GiftBox({ open }: { open: boolean }) {
   );
 }
 
-function PoppingPerson({ index }: { index: number }) {
+function PoppingPerson({ index, photo }: { index: number; photo?: string | null }) {
   const s = useSharedValue(0);
   useEffect(() => {
     s.value = withDelay(350, withSequence(withSpring(1.25, { damping: 6, stiffness: 160 }), withSpring(1, { damping: 8 })));
@@ -64,7 +64,7 @@ function PoppingPerson({ index }: { index: number }) {
   return (
     <Animated.View style={style}>
       <Floaty amount={7} tilt={3} duration={1500}>
-        <Character index={index} size={170} />
+        <Character index={index} photo={photo} size={170} />
       </Floaty>
     </Animated.View>
   );
@@ -138,7 +138,7 @@ export default function Reveal() {
             <View style={{ height: 40 }}>
               <GiftBox open />
             </View>
-            <PoppingPerson index={recipient.character} />
+            <PoppingPerson index={recipient.character} photo={recipient.photoUrl} />
             <Animated.View entering={FadeInDown.delay(900).springify()} style={{ alignItems: 'center', gap: 6 }}>
               <T font="bold" size={16} color="#5a4a10">
                 You are Secret Santa for

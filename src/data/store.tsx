@@ -53,6 +53,7 @@ export type Mission = {
 };
 /** `place` is the Santa's rank by confirmed tasks. Players never receive the score itself. */
 export type RevealRow = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number; place: number };
+export type DraftPair = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number };
 export type LeaderRow = { place: number; name: string; character: number };
 /** Real scores, for the admin only. */
 export type AdminScore = { completed: number; passed: number };
@@ -546,6 +547,18 @@ function useStoreImpl() {
         const r = await act(() => rpc('admin_run_draw'));
         await after();
         return r;
+      },
+      /** Admin only: shuffle and return who would be Santa to whom. Nothing is final until runDraw. */
+      async previewDraw(): Promise<Result<{ pairs: DraftPair[] }>> {
+        return act(async () => {
+          const rows = (await rpc('admin_shuffle_draw')) as Row[];
+          return {
+            pairs: rows.map((x) => ({ giver: x.giver_name, giverCharacter: x.giver_character, recipient: x.recipient_name, recipientCharacter: x.recipient_character })),
+          };
+        });
+      },
+      async discardDraft(): Promise<void> {
+        await rpc('admin_discard_draft').catch(() => {});
       },
       async resetEvent(confirm: string): Promise<Result> {
         // Read the photo files before the reset so they can be deleted afterwards (the admin's own stays).

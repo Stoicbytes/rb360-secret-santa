@@ -29,6 +29,7 @@ const MESSAGES: Record<string, string> = {
   NEED_THREE_ITEMS: 'Add exactly 3 gifts first.',
   DRAW_ALREADY_DONE: 'The draw is already done, so this is locked.',
   NOT_EVERYONE_READY: 'Everyone must be ready first.',
+  DRAFT_STALE: 'The team changed since you shuffled. Shuffle again.',
   NOT_ENOUGH_MEMBERS: 'At least 3 people are needed for a draw.',
   NOT_ADMIN: 'Only the event admin can do that.',
   MEMBER_NOT_FOUND: "That person isn't on the team any more.",
