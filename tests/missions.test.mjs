@@ -286,3 +286,18 @@ test('a reset restores the reveal date and sends everyone but the admin back to 
   await db.as(deva.uid, 'select admin_run_draw()');
   assert.equal((await db.pg.query('select count(*)::int n from assignments')).rows[0].n, 12);
 });
+
+test('a reset brings back any original teammate who was removed', async () => {
+  const { db, deva, users } = await drawn();
+  const gone = users.find((u) => u !== deva);
+  await db.as(deva.uid, `select admin_reset_event('RESET')`);
+  await db.as(deva.uid, 'select admin_remove_member($1)', [gone.member]);
+  assert.equal((await db.pg.query('select count(*)::int n from members')).rows[0].n, 11);
+  await db.as(deva.uid, `select admin_reset_event('RESET')`);
+  const rows = (await db.pg.query('select display_name from members order by display_name')).rows;
+  assert.equal(rows.length, 12);
+  assert.ok(rows.some((r) => r.display_name === gone.name), 'the removed teammate is back');
+  await db.as(deva.uid, 'select admin_add_member($1)', ['Guest']);
+  await db.as(deva.uid, `select admin_reset_event('RESET')`);
+  assert.equal((await db.pg.query('select count(*)::int n from members')).rows[0].n, 13, 'extra people are not touched');
+});
