@@ -29,6 +29,8 @@ export default function Admin() {
   const [askDraw, setAskDraw] = useState(false);
   const [pairs, setPairs] = useState<DraftPair[] | null>(null);
   const [shuffling, setShuffling] = useState(false);
+  const [askAll, setAskAll] = useState(false);
+  const [allMsg, setAllMsg] = useState<string | null>(null);
   const [askReveal, setAskReveal] = useState(false);
   const [reset, setReset] = useState(false);
   const [resetText, setResetText] = useState('');
@@ -102,6 +104,39 @@ export default function Admin() {
       toast.show('Invite link copied 📋');
     } catch {
       /* the sheet shows the link to copy by hand */
+    }
+  };
+
+  /** One WhatsApp message with a fresh link for everyone who has not joined yet. */
+  const inviteAll = async () => {
+    setAskAll(false);
+    if (busy) return;
+    setBusy(true);
+    const lines: string[] = [];
+    for (const m of rows.filter((x) => x.account !== 'joined')) {
+      const r = await s.createInvite(m.id);
+      if (!r.ok) {
+        setBusy(false);
+        return toast.show(r.error);
+      }
+      lines.push(`*${m.name}*: ${r.url}`);
+    }
+    setBusy(false);
+    if (!lines.length) return toast.show('Everyone has already joined 🎉');
+    const msg = [
+      '🎅 *RB360 Secret Santa is on!* 🎄',
+      '',
+      'Tap YOUR OWN name below to join, set a password, add your 3 wishlist gifts and tap "I\'m Ready!" 🎁',
+      "Please only open your own link, and don't share it. Links work for 7 days.",
+      '',
+      ...lines,
+    ].join('\n');
+    setAllMsg(msg);
+    try {
+      await Clipboard.setStringAsync(msg);
+      toast.show('Message copied 📋 Paste it in WhatsApp');
+    } catch {
+      toast.show('Select the text and copy it');
     }
   };
 
@@ -190,6 +225,9 @@ export default function Admin() {
         <T font="display" size={22}>
           Participants
         </T>
+        {!drawn && rows.some((m) => m.account !== 'joined') ? (
+          <Btn label="One message for everyone 💬" variant="gold" small disabled={busy} onPress={() => setAskAll(true)} />
+        ) : null}
         {rows.map((m) => {
           const [accLabel, accTone] = ACCOUNT[m.account];
           return (
@@ -364,6 +402,25 @@ export default function Admin() {
         }}
         onClose={() => setResetting(null)}
       />
+      <Confirm
+        visible={askAll}
+        title="One message for everyone? 💬"
+        body="This makes a fresh link for everyone who hasn't joined and puts them in ONE message. Anyone in the group could open someone else's link first and become that person, so it is safest to send each link privately. Old links stop working."
+        yes="Make the message"
+        onYes={inviteAll}
+        onClose={() => setAskAll(false)}
+      />
+      <Sheet visible={!!allMsg} onClose={() => setAllMsg(null)}>
+        <T font="display" size={24} center>
+          Message for WhatsApp 💬
+        </T>
+        <T size={13} center color="#3d5446">
+          Copied. If paste doesn't work, select the text below and copy it.
+        </T>
+        <Field label="Message" value={allMsg ?? ''} onChangeText={() => {}} multiline />
+        <Btn label="Copy again 📋" variant="gold" onPress={() => allMsg && copy(allMsg)} />
+        <Btn label="Close" variant="white" small onPress={() => setAllMsg(null)} />
+      </Sheet>
       <Sheet visible={askDraw} onClose={closeDraw}>
         <T font="display" size={26} center>
           Start the event? 🚀
