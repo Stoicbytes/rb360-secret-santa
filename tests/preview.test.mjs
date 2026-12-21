@@ -80,3 +80,39 @@ test('a preview is dropped when the team changes, and by a reset', async () => {
   await db.as(deva.uid, `select admin_reset_event('RESET')`);
   assert.equal((await db.pg.query('select count(*)::int n from draw_draft')).rows[0].n, 0, 'a reset clears it');
 });
+
+test('restart: back to not-started, keeps logins and wishlists, and nobody keeps an old Santa', async () => {
+  const { db, deva, users } = await readyTeam();
+  const other = users.find((u) => u !== deva);
+  await fails(db.as(deva.uid, 'select admin_restart_draw()'), /DRAW_NOT_DONE/);
+  await db.as(deva.uid, 'select admin_run_draw()');
+  const old = (await db.pg.query('select giver_id, recipient_id from assignments')).rows;
+  const [{ id: m }] = (await db.pg.query(
+    `insert into missions (event_id, giver_id, recipient_id, body, status)
+     select event_id, giver_id, recipient_id, 'x', 'assigned' from assignments limit 1 returning id`)).rows;
+  assert.ok(m);
+
+  await fails(db.as(other.uid, 'select admin_restart_draw()'), /NOT_ADMIN/);
+  await db.as(deva.uid, 'select admin_restart_draw()');
+  const q = async (sql) => (await db.pg.query(sql)).rows[0].n;
+  assert.equal(await q('select count(*)::int n from assignments'), 0);
+  assert.equal(await q('select count(*)::int n from missions'), 0);
+  assert.equal(await q('select count(*)::int n from wishlists'), 36, 'wishlists are kept');
+  assert.equal(await q('select count(*)::int n from profiles'), 12, 'logins are kept');
+  assert.equal(await q('select count(*)::int n from members where ready'), 12, 'everyone stays ready');
+  assert.equal(await q('select count(*)::int n from events where draw_complete'), 0);
+  assert.equal((await db.as(other.uid, 'select * from get_my_recipient()')).length, 0);
+
+  // Draw again, through the preview: no pair repeats.
+  const same = new Set(old.map((r) => `${r.giver_id}>${r.recipient_id}`));
+  const shown = await db.as(deva.uid, 'select * from admin_shuffle_draw()');
+  assert.equal(shown.length, 12);
+  await db.as(deva.uid, 'select admin_run_draw()');
+  const fresh = (await db.pg.query('select giver_id, recipient_id from assignments')).rows;
+  assert.equal(fresh.length, 12);
+  assert.ok(fresh.every((r) => !same.has(`${r.giver_id}>${r.recipient_id}`)), 'nobody keeps an old Santa or person');
+  assert.ok(fresh.every((r) => r.giver_id !== r.recipient_id));
+
+  await db.as(deva.uid, `select admin_reset_event('RESET')`);
+  assert.equal(await q('select count(*)::int n from draw_excluded'), 0, 'a full reset forgets the history');
+});

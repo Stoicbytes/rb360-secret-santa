@@ -30,6 +30,7 @@ export default function Admin() {
   const [pairs, setPairs] = useState<DraftPair[] | null>(null);
   const [shuffling, setShuffling] = useState(false);
   const [askAll, setAskAll] = useState(false);
+  const [askRestart, setAskRestart] = useState(false);
   const [allMsg, setAllMsg] = useState<string | null>(null);
   const [askReveal, setAskReveal] = useState(false);
   const [reset, setReset] = useState(false);
@@ -182,6 +183,7 @@ export default function Admin() {
               : `${total - readyCount} ${total - readyCount === 1 ? 'person still needs' : 'people still need'} to ready up before you can start.`}
         </T>
         {!drawn ? <Btn label="Start the event 🚀" variant="red" disabled={!allReady} onPress={() => setAskDraw(true)} /> : null}
+        {drawn ? <Btn label="Restart & reassign the Santas 🔄" variant="gold" onPress={() => setAskRestart(true)} /> : null}
       </Card>
 
       {drawn ? (
@@ -401,6 +403,20 @@ export default function Admin() {
           copy(r.url);
         }}
         onClose={() => setResetting(null)}
+      />
+      <Confirm
+        visible={askRestart}
+        title="Reassign all the Santas? 🔄"
+        body="This cancels the current Santas and erases all missions, scores and shared gifts. Everyone keeps their login and wishlist. You then shuffle and start again, and nobody gets a Santa or a person they had before. Everyone will see their new person only after you start."
+        yes="Yes, restart"
+        yesVariant="red"
+        onYes={async () => {
+          setAskRestart(false);
+          const r = await s.restartDraw();
+          toast.show(r.ok ? 'Restarted. Shuffle and start when ready 🔀' : r.error);
+          if (r.ok) setAskDraw(true);
+        }}
+        onClose={() => setAskRestart(false)}
       />
       <Confirm
         visible={askAll}

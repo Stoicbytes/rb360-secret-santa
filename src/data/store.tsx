@@ -557,6 +557,12 @@ function useStoreImpl() {
           };
         });
       },
+      /** Admin only: undo the draw so the Santas can be reassigned. Logins and wishlists stay. */
+      async restartDraw(): Promise<Result> {
+        const r = await act(() => rpc('admin_restart_draw'));
+        await after();
+        return r;
+      },
       async discardDraft(): Promise<void> {
         await rpc('admin_discard_draft').catch(() => {});
       },
