@@ -42,7 +42,7 @@ export type GiftInput = {
   /** The already-uploaded photo to keep, if any. */
   keepPath: string | null;
 };
-export type MissionStatus = 'requested' | 'assigned' | 'accepted' | 'rejected' | 'done' | 'completed' | 'cancelled';
+export type MissionStatus = 'requested' | 'assigned' | 'accepted' | 'rejected' | 'done' | 'completed' | 'cancelled' | 'change_requested' | 'changed';
 /** `role` is which side I am on. The other person's identity is never part of this. */
 export type Mission = {
   id: string;
@@ -54,7 +54,8 @@ export type Mission = {
 /** `place` is the Santa's rank by confirmed tasks. Players never receive the score itself. */
 export type RevealRow = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number; place: number };
 export type DraftPair = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number };
-export type LeaderRow = { place: number; name: string; character: number };
+/** Numbers are the players' daily snapshot (midnight, India time); live once the reveal is open. */
+export type LeaderRow = { place: number; name: string; character: number; given: number; completed: number; changes: number; score: number };
 /** Real scores, for the admin only. */
 export type AdminScore = { completed: number; passed: number };
 export type GiftPost = { id: string; memberId: string; note: string | null; imagePath: string | null; imageUrl: string | null; createdAt: string };
@@ -117,7 +118,17 @@ function useStoreImpl() {
       if (ms.error) throw ms.error;
       if (info.error) throw info.error;
       if (lb.error) throw lb.error;
-      setLeaderboard(((lb.data ?? []) as Row[]).map((x) => ({ place: x.place, name: x.member_name, character: x.member_character })));
+      setLeaderboard(
+        ((lb.data ?? []) as Row[]).map((x) => ({
+          place: x.place,
+          name: x.member_name,
+          character: x.member_character,
+          given: x.given,
+          completed: x.completed,
+          changes: x.changes,
+          score: x.score,
+        })),
+      );
       setMissions(
         ((ms.data ?? []) as Row[]).map((x) => ({ id: x.id, role: x.role, body: x.body, status: x.status, createdAt: x.created_at })),
       );
@@ -468,6 +479,20 @@ function useStoreImpl() {
           removeImages([typeof old === 'string' ? old : oldPath], PROFILE_BUCKET);
         });
         if (!r.ok && path) removeImages([path], PROFILE_BUCKET);
+        await after();
+        return r;
+      },
+      /** The receiver asks for a task to be changed. */
+      async requestChange(id: string): Promise<Result> {
+        const r = await act(() => rpc('request_mission_change', { p_id: id }));
+        await after();
+        return r;
+      },
+      /** Santa replaces a task the receiver asked to change. Costs Santa 1 point. */
+      async changeMission(id: string, text: string): Promise<Result> {
+        if (!text.trim()) return { ok: false, error: 'Type the task first.' };
+        if (text.trim().length > 140) return { ok: false, error: 'Keep it under 140 characters.' };
+        const r = await act(() => rpc('change_mission', { p_id: id, p_body: text.trim() }));
         await after();
         return r;
       },

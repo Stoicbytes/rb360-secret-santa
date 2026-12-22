@@ -208,7 +208,7 @@ export default function Admin() {
                       {m.name}
                     </T>
                     <T size={13} color={C.greyText}>
-                      passed {s.scores[m.id]?.passed ?? 0}
+                      changed {s.scores[m.id]?.passed ?? 0}
                     </T>
                     <T font="display" size={22}>
                       {s.scores[m.id]?.completed ?? 0}

@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { Character } from '@/components/Character';
 import { Floaty } from '@/components/Effects';
 import { Header } from '@/components/Header';
-import { Btn, Card, Confirm, Field, Pill, Screen, Sheet, T, Toast, useToast } from '@/components/ui';
+import { Btn, Card, Confirm, Field, Pill, ProgressBar, Screen, Sheet, T, Toast, useToast } from '@/components/ui';
 import { Mission, useStore } from '@/data/store';
 import { C } from '@/theme';
 
@@ -18,15 +18,17 @@ const IDEAS = [
   'Wear something red today ❤️',
   'Send me a Christmas riddle 🎄',
 ];
-const MAX_TASKS = 3;
+const MIN_TASKS = 3; // every Santa is expected to give at least this many
 
 export default function Missions() {
-  const { me, members, drawn, missions, leaderboard, revealOpen, giveMission, completeMission, cancelMission } = useStore();
+  const { me, members, drawn, missions, leaderboard, revealOpen, giveMission, completeMission, cancelMission, requestChange, changeMission } = useStore();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [askDone, setAskDone] = useState<Mission | null>(null);
+  const [replacing, setReplacing] = useState<Mission | null>(null);
+  const [askChange, setAskChange] = useState<Mission | null>(null);
   const toast = useToast();
   if (!me) return null;
 
@@ -48,10 +50,14 @@ export default function Missions() {
   }
 
   // Taken-back tasks and tasks from the old flow that were never finished are not shown.
-  const shown = (role: 'santa' | 'receiver') => missions.filter((m) => m.role === role && (m.status === 'assigned' || m.status === 'completed'));
+  const SHOWN = ['assigned', 'change_requested', 'completed'];
+  const shown = (role: 'santa' | 'receiver') => missions.filter((m) => m.role === role && SHOWN.includes(m.status));
   const fromMySanta = shown('receiver');
   const given = shown('santa');
-  const left = MAX_TASKS - given.length;
+  const changedCount = missions.filter((m) => m.role === 'santa' && m.status === 'changed').length;
+  const completedCount = given.filter((m) => m.status === 'completed').length;
+  const myScore = Math.max(completedCount - changedCount, 0);
+  const givenTotal = given.length + changedCount;
 
   const run = async (fn: () => Promise<{ ok: boolean; error?: string }>, okMsg: string) => {
     if (busy) return;
@@ -67,12 +73,13 @@ export default function Missions() {
     if (!t) return setError('Type the task first.');
     if (t.length > 140) return setError('Keep it under 140 characters.');
     setBusy(true);
-    const r = await giveMission(t);
+    const r = replacing ? await changeMission(replacing.id, t) : await giveMission(t);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setWriting(false);
+    setReplacing(null);
     setText('');
-    toast.show('Task sent! 🤫');
+    toast.show(replacing ? 'New task sent! (−1 point)' : 'Task sent! 🤫');
   };
 
   return (
@@ -99,11 +106,14 @@ export default function Missions() {
               Tasks I give
             </T>
             <T size={13} color="#2c5a40">
-              Give your person up to {MAX_TASKS} tasks. Tick each one off when they have done it. Stay sneaky, never say it was you!
+              Give your person tasks, as many as you like (at least {MIN_TASKS}). Tick each one off when they have done it. Stay sneaky, never say it was you!
             </T>
           </View>
         </View>
-        <Pill label={`${given.length} of ${MAX_TASKS} given`} tone={left === 0 ? 'green' : 'gold'} />
+        <Pill label={`${Math.min(givenTotal, MIN_TASKS)} of ${MIN_TASKS} required tasks given`} tone={givenTotal >= MIN_TASKS ? 'green' : 'gold'} />
+        <T size={13} color="#2c5a40">
+          ✅ Completed {completedCount} · 🔄 Changed {changedCount} (−{changedCount}) · ⭐ Score {myScore}
+        </T>
 
         {given.length === 0 ? (
           <T size={15} color="#2c5a40">
@@ -115,7 +125,16 @@ export default function Missions() {
             <T font="bold" size={16}>
               {m.body}
             </T>
-            <Pill label={m.status === 'completed' ? 'Completed 🌟' : 'Waiting for them to do it ⏳'} tone={m.status === 'completed' ? 'green' : 'sky'} />
+            <Pill
+              label={m.status === 'completed' ? 'Completed 🌟' : m.status === 'change_requested' ? 'They asked for a change 🔄' : 'Waiting for them to do it ⏳'}
+              tone={m.status === 'completed' ? 'green' : m.status === 'change_requested' ? 'red' : 'sky'}
+            />
+            {m.status === 'change_requested' ? (
+              <View style={{ gap: 8 }}>
+                <Btn label="Give a new task (−1 point) 🔄" variant="gold" small disabled={busy} onPress={() => { setError(null); setText(''); setReplacing(m); setWriting(true); }} />
+                <Btn label="They did it anyway ✅" variant="green" small disabled={busy} onPress={() => setAskDone(m)} />
+              </View>
+            ) : null}
             {m.status === 'assigned' ? (
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Btn label="They did it! ✅" variant="green" small style={{ flex: 1 }} disabled={busy} onPress={() => setAskDone(m)} />
@@ -125,16 +144,16 @@ export default function Missions() {
           </View>
         ))}
 
-        {left > 0 && !revealOpen ? (
+        {!revealOpen ? (
           <Btn
-            label={`Give a task 🎯 (${left} left)`}
+            label="Give a task 🎯"
             variant="gold"
             disabled={busy}
-            onPress={() => { setError(null); setText(''); setWriting(true); }}
+            onPress={() => { setError(null); setText(''); setReplacing(null); setWriting(true); }}
           />
         ) : null}
         <T size={12} color="#2c5a40">
-          Only tasks you mark completed count for points. Scores are secret, but the leaderboard below shows who was ahead at midnight.
+          Score = tasks completed − tasks you had to change. Everyone's progress is on the leaderboard below, updated at midnight.
         </T>
       </Card>
 
@@ -163,11 +182,17 @@ export default function Missions() {
             <T font="bold" size={16}>
               {m.body}
             </T>
-            <Pill label={m.status === 'completed' ? 'Completed 🌟' : 'New task! Go do it 👀'} tone={m.status === 'completed' ? 'green' : 'gold'} />
+            <Pill
+              label={m.status === 'completed' ? 'Completed 🌟' : m.status === 'change_requested' ? 'Change requested ⏳' : 'New task! Go do it 👀'}
+              tone={m.status === 'completed' ? 'green' : m.status === 'change_requested' ? 'sky' : 'gold'}
+            />
+            {m.status === 'assigned' ? (
+              <Btn label="Ask for a different task 🔄" variant="white" small disabled={busy} onPress={() => setAskChange(m)} />
+            ) : null}
           </View>
         ))}
         <T size={12} color={C.greyText}>
-          Once you have done a task, your Santa marks it completed.
+          Once you have done a task, your Santa marks it completed. If you really can't do one, ask for a change.
         </T>
       </Card>
 
@@ -176,16 +201,14 @@ export default function Missions() {
           Leaderboard 🏆
         </T>
         <T size={13} color="#2f4a5e">
-          Santas who finish more confirmed tasks climb higher. It updates once a day, at midnight, and the scores themselves stay secret!
+          Score = tasks completed − tasks changed. Every Santa should give at least {MIN_TASKS} tasks. {revealOpen ? 'Live now!' : 'Numbers update once a day, at midnight.'}
         </T>
         {leaderboard.map((r) => (
           <View
             key={r.name}
             style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              paddingVertical: 6,
+              gap: 8,
+              paddingVertical: 8,
               paddingHorizontal: 10,
               borderRadius: 16,
               borderWidth: 3,
@@ -193,24 +216,36 @@ export default function Missions() {
               backgroundColor: r.name === me.name ? '#fff7d6' : 'transparent',
             }}
           >
-            <T size={22} style={{ width: 34 }} center>
-              {r.place === 1 ? '🥇' : r.place === 2 ? '🥈' : r.place === 3 ? '🥉' : `${r.place}`}
-            </T>
-            <Character index={r.character} photo={members.find((x) => x.name === r.name)?.photoUrl} size={34} />
-            <T font="bold" size={16} style={{ flex: 1 }} numberOfLines={1}>
-              {r.name}
-              {r.name === me.name ? ' (you)' : ''}
-            </T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <T size={22} style={{ width: 34 }} center>
+                {r.place === 1 ? '🥇' : r.place === 2 ? '🥈' : r.place === 3 ? '🥉' : `${r.place}`}
+              </T>
+              <Character index={r.character} photo={members.find((x) => x.name === r.name)?.photoUrl} size={34} />
+              <T font="bold" size={16} style={{ flex: 1 }} numberOfLines={1}>
+                {r.name}
+                {r.name === me.name ? ' (you)' : ''}
+              </T>
+              <T font="display" size={24}>
+                {r.score}
+              </T>
+            </View>
+            <ProgressBar value={Math.min(r.given + 0, MIN_TASKS)} max={MIN_TASKS} color={r.given >= MIN_TASKS ? C.mint : C.gold} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              <Pill label={`${Math.min(r.given, MIN_TASKS)}/${MIN_TASKS} required`} tone={r.given >= MIN_TASKS ? 'green' : 'gold'} />
+              <Pill label={`${r.given} given`} tone="sky" />
+              <Pill label={`${r.completed} completed`} tone="green" />
+              {r.changes > 0 ? <Pill label={`${r.changes} changed`} tone="red" /> : null}
+            </View>
           </View>
         ))}
       </Card>
 
-      <Sheet visible={writing} onClose={() => !busy && setWriting(false)}>
+      <Sheet visible={writing} onClose={() => { if (!busy) { setWriting(false); setReplacing(null); } }}>
         <T font="display" size={26} center>
-          Task for your person 🎯
+          {replacing ? 'A new task for your person 🔄' : 'Task for your person 🎯'}
         </T>
         <T size={14} center color="#3d5446">
-          Anything fun and kind. They will not know it is from you.
+          {replacing ? `Replacing "${replacing.body}". Changing a task costs you 1 point.` : 'Anything fun and kind. They will not know it is from you.'}
         </T>
         <Field label="The task" value={text} maxLength={140} multiline onChangeText={(v) => { setText(v); setError(null); }} placeholder="e.g. Sing me a Christmas song 🎤" error={error} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -219,8 +254,22 @@ export default function Missions() {
           ))}
         </View>
         <Btn label={busy ? 'Sending…' : 'Send it! 🚀'} disabled={busy} onPress={send} />
-        <Btn label="Cancel" variant="white" small onPress={() => setWriting(false)} disabled={busy} />
+        <Btn label="Cancel" variant="white" small onPress={() => { setWriting(false); setReplacing(null); }} disabled={busy} />
       </Sheet>
+
+      <Confirm
+        visible={!!askChange}
+        title="Ask for a different task? 🔄"
+        body={askChange ? `"${askChange.body}"\nYour Santa will have to give you a new one, and they lose 1 point for it. Only ask if you really can't do this one.` : ''}
+        yes="Yes, ask for a change"
+        yesVariant="gold"
+        onYes={() => {
+          const m = askChange;
+          setAskChange(null);
+          if (m) run(() => requestChange(m.id), 'Asked! Your Santa will send a new one.');
+        }}
+        onClose={() => setAskChange(null)}
+      />
 
       <Confirm
         visible={!!askDone}

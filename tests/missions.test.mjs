@@ -52,7 +52,7 @@ test('mission flow: Santa gives a task, the recipient sees it, Santa marks it co
   await fails(db.as(s.uid, 'select cancel_mission($1)', [id]), /MISSION_BAD_STATE/);
 });
 
-test('Santa gives at most 3 tasks in total; taken-back tasks do not use one up', async () => {
+test('Santa can give any number of tasks', async () => {
   const { db, users, santaOf, missions } = await drawn();
   const r = users[1];
   const s = santaOf(r);
@@ -60,19 +60,43 @@ test('Santa gives at most 3 tasks in total; taken-back tasks do not use one up',
 
   await fails(give('   '), /MISSION_TEXT/);
   await fails(give('x'.repeat(141)), /MISSION_TEXT/);
-  const a = await give('Do a silly dance');
-  const b = await give('Tell me a joke');
-  await db.as(s.uid, 'select cancel_mission($1)', [b]);
-  const c = await give('Draw me a doodle');
-  const d = await give('Wear something red');
-  await fails(give('One too many'), /MISSION_LIMIT/);
-  await db.as(s.uid, 'select complete_mission($1)', [a]);
-  await db.as(s.uid, 'select complete_mission($1)', [c]);
-  await db.as(s.uid, 'select complete_mission($1)', [d]);
-  await fails(give('Still too many'), /MISSION_LIMIT/);
+  const ids = [];
+  for (let i = 0; i < 6; i++) ids.push(await give(`Task ${i}`));
+  await db.as(s.uid, 'select cancel_mission($1)', [ids[0]]);
+  for (const id of ids.slice(1, 4)) await db.as(s.uid, 'select complete_mission($1)', [id]);
   assert.equal((await missions(r)).filter((m) => m.status === 'completed').length, 3);
   assert.equal((await missions(r)).filter((m) => m.status === 'cancelled').length, 1);
+  assert.equal((await missions(r)).filter((m) => m.status === 'assigned').length, 2);
 });
+
+test('the receiver can ask for a change; Santa replaces it and loses a point', async () => {
+  const { db, users, santaOf, missions } = await drawn();
+  const r = users[6];
+  const s = santaOf(r);
+  const stranger = users.find((u) => u !== r && u !== s);
+  const [{ id }] = await db.as(s.uid, 'select give_mission($1) as id', ['Eat a lemon']);
+
+  await fails(db.as(s.uid, 'select request_mission_change($1)', [id]), /MISSION_NOT_FOUND/);
+  await fails(db.as(stranger.uid, 'select request_mission_change($1)', [id]), /MISSION_NOT_FOUND/);
+  await fails(db.as(s.uid, 'select change_mission($1, $2)', [id, 'Sing']), /MISSION_BAD_STATE/);
+  await db.as(r.uid, 'select request_mission_change($1)', [id]);
+  assert.equal((await missions(s))[0].status, 'change_requested');
+  await fails(db.as(r.uid, 'select request_mission_change($1)', [id]), /MISSION_BAD_STATE/);
+  await fails(db.as(s.uid, 'select cancel_mission($1)', [id]), /MISSION_BAD_STATE/); // no dodging the penalty
+  await fails(db.as(r.uid, 'select change_mission($1, $2)', [id, 'Sing']), /MISSION_NOT_FOUND/);
+  await fails(db.as(s.uid, 'select change_mission($1, $2)', [id, '  ']), /MISSION_TEXT/);
+
+  const [{ id: fresh }] = await db.as(s.uid, 'select change_mission($1, $2) as id', [id, 'Sing a carol']);
+  const all = await missions(r);
+  assert.equal(all.find((m) => m.id === id).status, 'changed');
+  const [now] = all.filter((m) => m.id === fresh);
+  assert.deepEqual([now.status, now.body], ['assigned', 'Sing a carol']);
+  await db.as(s.uid, 'select complete_mission($1)', [fresh]);
+
+  const [mine] = await db.as(devaOf(users).uid, 'select * from admin_scores() where member_id = $1', [s.member]);
+  assert.deepEqual([mine.completed, mine.passed], [1, 1]);
+});
+const devaOf = (users) => users.find((u) => u.name === 'Deva');
 
 test('the recipient cannot give, complete or cancel tasks', async () => {
   const { db, users, santaOf } = await drawn();
@@ -212,7 +236,8 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   const board = (u) => db.as(u.uid, 'select * from get_leaderboard()');
 
   let rows = await board(users[0]);
-  assert.deepEqual(Object.keys(rows[0]).sort(), ['member_character', 'member_name', 'place']);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['changes', 'completed', 'given', 'member_character', 'member_name', 'place', 'score']);
+  assert.ok(rows.every((r) => r.given === 0 && r.completed === 0 && r.score === 0));
   const alpha = [...users].map((u) => u.name).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   assert.deepEqual(rows.map((r) => r.member_name), alpha, 'all tied at zero: alphabetical, which says nothing');
 
@@ -232,12 +257,15 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
 
   // The players' board is a daily snapshot: nothing moves on the day the tasks were confirmed.
   for (const u of users) {
-    assert.deepEqual((await board(u)).map((r) => r.member_name), alpha, 'no change until the day rolls over');
+    const snap = await board(u);
+    assert.deepEqual(snap.map((r) => r.member_name), alpha, 'no change until the day rolls over');
+    assert.ok(snap.every((r) => r.given === 0 && r.completed === 0 && r.score === 0), 'nor do the numbers');
   }
   // Midnight (India) passes.
-  await db.pg.query(`update missions set updated_at = updated_at - interval '1 day'`);
+  await db.pg.query(`update missions set updated_at = updated_at - interval '1 day', created_at = created_at - interval '1 day'`);
   rows = await board(users[1]);
   assert.equal(rows[0].member_name, first.name);
+  assert.deepEqual([rows[0].given, rows[0].completed, rows[0].changes, rows[0].score], [2, 2, 0, 2]);
   assert.ok(rows.every((r, i) => r.place === i + 1));
   if (second) assert.equal(rows[1].member_name, second.name);
   for (const u of users) assert.deepEqual((await board(u)).map((r) => r.member_name), rows.map((r) => r.member_name), 'everyone sees the same order');
