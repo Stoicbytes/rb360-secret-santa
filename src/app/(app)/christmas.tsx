@@ -125,7 +125,7 @@ export default function Christmas() {
     <Screen>
       <Toast message={toast.msg} />
       <Confetti fireKey={boom} count={80} />
-      <Header title="Big reveal 🎄" subtitle="Merry Christmas Eve!" />
+      <Header title="Big reveal 🎄" subtitle="Happy New Year's Eve!" />
 
       {!shown ? (
         <Card tone="gold" style={{ alignItems: 'center', paddingVertical: 28 }}>

@@ -139,7 +139,7 @@ test('the reveal stays locked, even for the admin, until its time; opening is pe
   const { db, deva, users, santaOf, missions } = await drawn();
   const [info] = await db.as(users[0].uid, 'select * from reveal_info()');
   assert.equal(info.is_open, false);
-  assert.equal(new Date(info.reveal_at).toISOString(), '2026-12-23T18:30:00.000Z', '24 Dec 00:00 India time');
+  assert.equal(new Date(info.reveal_at).toISOString(), '2026-12-30T18:30:00.000Z', '31 Dec 00:00 India time');
   for (const u of [deva, users[0]]) await fails(db.as(u.uid, 'select * from get_reveal()'), /REVEAL_LOCKED/);
   await fails(db.as(users[0].uid, 'select admin_set_reveal_at(now())'), /NOT_ADMIN/);
 
@@ -288,7 +288,7 @@ test('a reset restores the reveal date and sends everyone but the admin back to 
 
   const [info] = await db.as(deva.uid, 'select * from reveal_info()');
   assert.equal(info.is_open, false);
-  assert.equal(new Date(info.reveal_at).toISOString(), '2026-12-23T18:30:00.000Z');
+  assert.equal(new Date(info.reveal_at).toISOString(), '2026-12-30T18:30:00.000Z');
   assert.equal((await db.pg.query('select auto_draw, draw_complete from events')).rows[0].auto_draw, false);
   await fails(db.as(deva.uid, 'select * from get_leaderboard()'), /EVENT_NOT_STARTED/);
 

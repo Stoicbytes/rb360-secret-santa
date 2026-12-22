@@ -102,7 +102,7 @@ function useStoreImpl() {
     return (p: string | null) => (p ? urlCache.current.get(key(p))?.url ?? null : null);
   }, []);
 
-  /** Missions, the Christmas Eve reveal and shared gifts. All of it is empty until the draw. */
+  /** Missions, the big reveal and shared gifts. All of it is empty until the draw. */
   const loadExtras = useCallback(
     async (isDrawn: boolean) => {
       if (!isDrawn) {

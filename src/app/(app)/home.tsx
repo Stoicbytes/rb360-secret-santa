@@ -90,7 +90,7 @@ export default function Home() {
             Secret missions 🎯
           </T>
           <T size={14} color="#3d5446">
-            Give your person at least 3 fun tasks, and see the ones your Secret Santa sends you. On Christmas Eve, all Santas are revealed!
+            Give your person at least 3 fun tasks, and see the ones your Secret Santa sends you. On 31 December, all Santas are revealed!
           </T>
           <Btn label="Open missions" variant="gold" small onPress={() => router.replace('/missions')} />
         </Card>

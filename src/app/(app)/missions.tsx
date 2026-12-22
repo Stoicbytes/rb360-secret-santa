@@ -85,7 +85,7 @@ export default function Missions() {
   return (
     <Screen>
       <Toast message={toast.msg} />
-      <Header title="Secret missions" subtitle="Fun tasks before Christmas 🎯" />
+      <Header title="Secret missions" subtitle="Fun tasks until the big reveal 🎯" />
 
       {revealOpen ? (
         <Card tone="gold" delay={0}>

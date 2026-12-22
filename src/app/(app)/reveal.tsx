@@ -158,7 +158,7 @@ export default function Reveal() {
         <T size={14} color="#3d5446">
           {revealOpen
             ? "It's open! See every Santa at once and share your gifts."
-            : 'On Christmas Eve, everyone\'s Santa is revealed at once. Until then, stay sneaky!'}
+            : 'On 31 December, everyone\'s Santa is revealed at once. Until then, stay sneaky!'}
         </T>
         <Btn label={revealOpen ? 'Reveal all Santas! 🎉' : 'See the countdown ⏳'} variant={revealOpen ? 'red' : 'white'} small={!revealOpen} onPress={() => router.push('/christmas')} />
       </Card>
