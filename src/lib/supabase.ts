@@ -45,7 +45,7 @@ const MESSAGES: Record<string, string> = {
   INVITE_INVALID: 'This invite link has expired or was already used. Ask Deva for a new one.',
   NO_ASSIGNMENT: 'Missions start after the draw.',
   MISSION_LIMIT: "That's a lot of tasks! Finish some of them first.",
-  MISSION_TEXT: 'Write a task of 1 to 140 characters.',
+  MISSION_TEXT: 'Write a task of 1 to 500 characters.',
   MISSION_NOT_FOUND: "That task isn't there any more.",
   MISSION_BAD_STATE: 'That task has already moved on. Pull to refresh.',
   MISSIONS_CLOSED: 'The big reveal has started, so missions are closed.',

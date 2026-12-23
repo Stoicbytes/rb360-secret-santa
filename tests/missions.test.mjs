@@ -59,14 +59,15 @@ test('Santa can give any number of tasks', async () => {
   const give = (t) => db.as(s.uid, 'select give_mission($1) as id', [t]).then((x) => x[0].id);
 
   await fails(give('   '), /MISSION_TEXT/);
-  await fails(give('x'.repeat(141)), /MISSION_TEXT/);
+  await fails(give('x'.repeat(501)), /MISSION_TEXT/);
+  await give('x'.repeat(500)); // the longest allowed
   const ids = [];
   for (let i = 0; i < 6; i++) ids.push(await give(`Task ${i}`));
   await db.as(s.uid, 'select cancel_mission($1)', [ids[0]]);
   for (const id of ids.slice(1, 4)) await db.as(s.uid, 'select complete_mission($1)', [id]);
   assert.equal((await missions(r)).filter((m) => m.status === 'completed').length, 3);
   assert.equal((await missions(r)).filter((m) => m.status === 'cancelled').length, 1);
-  assert.equal((await missions(r)).filter((m) => m.status === 'assigned').length, 2);
+  assert.equal((await missions(r)).filter((m) => m.status === 'assigned').length, 3, '2 left over plus the long one');
 });
 
 test('the receiver can ask for a change; Santa replaces it and loses a point', async () => {

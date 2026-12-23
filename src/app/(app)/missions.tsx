@@ -71,7 +71,7 @@ export default function Missions() {
     if (busy) return;
     const t = text.trim();
     if (!t) return setError('Type the task first.');
-    if (t.length > 140) return setError('Keep it under 140 characters.');
+    if (t.length > 500) return setError('Keep it under 500 characters.');
     setBusy(true);
     const r = replacing ? await changeMission(replacing.id, t) : await giveMission(t);
     setBusy(false);
@@ -248,7 +248,7 @@ export default function Missions() {
         <T size={14} center color="#3d5446">
           {replacing ? `Replacing "${replacing.body}". Changing a task costs you 1 point.` : 'Anything fun and kind. They will not know it is from you.'}
         </T>
-        <Field label="The task" value={text} maxLength={140} multiline onChangeText={(v) => { setText(v); setError(null); }} placeholder="e.g. Sing me a Christmas song 🎤" error={error} />
+        <Field label="The task" value={text} maxLength={500} multiline onChangeText={(v) => { setText(v); setError(null); }} placeholder="e.g. Sing me a Christmas song 🎤" error={error} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {IDEAS.map((i) => (
             <Btn key={i} label={i} small variant="white" onPress={() => { setText(i); setError(null); }} />

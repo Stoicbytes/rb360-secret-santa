@@ -459,7 +459,7 @@ function useStoreImpl() {
       /** Santa gives his person a task. At most 3 in total. */
       async giveMission(text: string): Promise<Result> {
         if (!text.trim()) return { ok: false, error: 'Type the task first.' };
-        if (text.trim().length > 140) return { ok: false, error: 'Keep it under 140 characters.' };
+        if (text.trim().length > 500) return { ok: false, error: 'Keep it under 500 characters.' };
         const r = await act(() => rpc('give_mission', { p_body: text.trim() }));
         await after();
         return r;
@@ -491,7 +491,7 @@ function useStoreImpl() {
       /** Santa replaces a task the receiver asked to change. Costs Santa 1 point. */
       async changeMission(id: string, text: string): Promise<Result> {
         if (!text.trim()) return { ok: false, error: 'Type the task first.' };
-        if (text.trim().length > 140) return { ok: false, error: 'Keep it under 140 characters.' };
+        if (text.trim().length > 500) return { ok: false, error: 'Keep it under 500 characters.' };
         const r = await act(() => rpc('change_mission', { p_id: id, p_body: text.trim() }));
         await after();
         return r;
