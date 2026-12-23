@@ -187,6 +187,26 @@ export default function Admin() {
       </Card>
 
       {drawn ? (
+        <Card tone="cream" delay={140}>
+          <T font="display" size={22}>
+            Leaderboard 📊
+          </T>
+          <T size={14} color="#3d5446">
+            {s.leaderboardVisible ? 'Everyone can see the leaderboard on the Missions screen.' : 'The leaderboard is hidden from everyone. You still see the scores below.'}
+          </T>
+          <Btn
+            label={s.leaderboardVisible ? 'Hide the leaderboard 🙈' : 'Show the leaderboard 👀'}
+            variant={s.leaderboardVisible ? 'white' : 'gold'}
+            small
+            onPress={async () => {
+              const r = await s.setLeaderboardVisible(!s.leaderboardVisible);
+              toast.show(r.ok ? (s.leaderboardVisible ? 'Leaderboard hidden' : 'Leaderboard is now visible') : r.error);
+            }}
+          />
+        </Card>
+      ) : null}
+
+      {drawn ? (
         <Card tone="cream" delay={150}>
           <T font="display" size={22}>
             Scores 🏆

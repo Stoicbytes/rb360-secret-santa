@@ -79,6 +79,7 @@ function useStoreImpl() {
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [drawn, setDrawn] = useState(false);
   const [autoDraw, setAutoDrawState] = useState(true);
+  const [leaderboardVisible, setLeaderboardVisible] = useState(false);
   const [admin, setAdmin] = useState<AdminRow[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
@@ -196,7 +197,7 @@ function useStoreImpl() {
       }
       const [team, ev, wl, rec] = await Promise.all([
         supabase.from('members').select('id, display_name, character, photo_path, ready').order('created_at'),
-        supabase.from('events').select('draw_complete, auto_draw').maybeSingle(),
+        supabase.from('events').select('draw_complete, auto_draw, leaderboard_visible').maybeSingle(),
         supabase.from('wishlists').select('*').order('slot'),
         supabase.rpc('get_my_recipient'),
       ]);
@@ -222,6 +223,7 @@ function useStoreImpl() {
       );
       setDrawn(!!ev.data?.draw_complete);
       setAutoDrawState(ev.data?.auto_draw ?? true);
+      setLeaderboardVisible(!!ev.data?.leaderboard_visible);
       setGifts(wlRows.filter((r) => r.member_id === m.member_id).map((r) => toGift(r, url)));
       setRecipient(
         recRow
@@ -563,6 +565,12 @@ function useStoreImpl() {
         await after();
         return r;
       },
+      /** Admin only: show or hide the leaderboard for everyone. */
+      async setLeaderboardVisible(visible: boolean): Promise<Result> {
+        const r = await act(() => rpc('admin_set_leaderboard_visible', { p_visible: visible }));
+        await after();
+        return r;
+      },
       async setAutoDraw(enabled: boolean): Promise<Result> {
         const r = await act(() => rpc('admin_set_auto_draw', { p_enabled: enabled }));
         await after();
@@ -608,7 +616,7 @@ function useStoreImpl() {
   const readyCount = members.filter((m) => m.ready).length;
   const allReady = members.length >= 3 && readyCount === members.length;
   return {
-    status, me, members, gifts, recipient, drawn, autoDraw, admin, notice, readyCount, allReady,
+    status, me, members, gifts, recipient, drawn, autoDraw, leaderboardVisible, admin, notice, readyCount, allReady,
     missions, revealAt, revealOpen, reveal, posts, leaderboard, scores,
     ...actions,
   };

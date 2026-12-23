@@ -21,7 +21,7 @@ const IDEAS = [
 const MIN_TASKS = 3; // every Santa is expected to give at least this many
 
 export default function Missions() {
-  const { me, members, drawn, missions, leaderboard, revealOpen, giveMission, completeMission, cancelMission, requestChange, changeMission } = useStore();
+  const { me, members, drawn, missions, leaderboard, leaderboardVisible, revealOpen, giveMission, completeMission, cancelMission, requestChange, changeMission } = useStore();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -196,6 +196,7 @@ export default function Missions() {
         </T>
       </Card>
 
+      {leaderboardVisible ? (
       <Card tone="sky" delay={160}>
         <T font="display" size={22}>
           Leaderboard 🏆
@@ -240,6 +241,17 @@ export default function Missions() {
           </View>
         ))}
       </Card>
+      ) : (
+        <Card tone="sky" delay={160} style={{ alignItems: 'center' }}>
+          <T size={40}>🙈</T>
+          <T font="display" size={22} center>
+            Leaderboard is hidden
+          </T>
+          <T size={13} center color="#2f4a5e">
+            The scores are a secret for now. Keep doing your tasks!
+          </T>
+        </Card>
+      )}
 
       <Sheet visible={writing} onClose={() => { if (!busy) { setWriting(false); setReplacing(null); } }}>
         <T font="display" size={26} center>

@@ -24,6 +24,7 @@ async function drawn() {
   }
   for (const u of users) assert.equal((await db.as(u.uid, 'select mark_ready() as d'))[0].d, false, 'no automatic draw');
   await db.as(deva.uid, 'select admin_run_draw()'); // Deva starts the event
+  await db.pg.query('update events set leaderboard_visible = true'); // hidden by default; most tests need it
   const pairs = (await db.pg.query('select giver_id, recipient_id from assignments')).rows;
   const byId = Object.fromEntries(users.map((u) => [u.member, u]));
   const santaOf = (u) => byId[pairs.find((p) => p.recipient_id === u.member).giver_id];
@@ -330,4 +331,17 @@ test('a reset brings back any original teammate who was removed', async () => {
   await db.as(deva.uid, 'select admin_add_member($1)', ['Guest']);
   await db.as(deva.uid, `select admin_reset_event('RESET')`);
   assert.equal((await db.pg.query('select count(*)::int n from members')).rows[0].n, 13, 'extra people are not touched');
+});
+
+test('the leaderboard is hidden by default and only the admin can show it', async () => {
+  const { db, deva, users } = await drawn();
+  await db.pg.query('update events set leaderboard_visible = false');
+  const other = users.find((u) => u !== deva);
+  for (const u of [deva, other]) assert.equal((await db.as(u.uid, 'select * from get_leaderboard()')).length, 0, 'nothing for anyone');
+  await fails(db.as(other.uid, 'select admin_set_leaderboard_visible(true)'), /NOT_ADMIN/);
+  await db.as(deva.uid, 'select admin_set_leaderboard_visible(true)');
+  for (const u of [deva, other]) assert.equal((await db.as(u.uid, 'select * from get_leaderboard()')).length, 12);
+  await db.as(deva.uid, 'select admin_set_leaderboard_visible(false)');
+  assert.equal((await db.as(other.uid, 'select * from get_leaderboard()')).length, 0);
+  assert.equal((await db.as(deva.uid, 'select * from admin_scores()')).length, 12, 'the admin keeps the scores view');
 });
