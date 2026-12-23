@@ -55,7 +55,7 @@ export type Mission = {
 export type RevealRow = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number; place: number };
 export type DraftPair = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number };
 /** Numbers are the players' daily snapshot (midnight, India time); live once the reveal is open. */
-export type LeaderRow = { place: number; name: string; character: number; given: number; completed: number; changes: number; score: number };
+export type LeaderRow = { place: number; name: string; character: number; /** `given` is sent to the admin only. */ given: number | null; completed: number; changes: number; score: number };
 /** Real scores, for the admin only. */
 export type AdminScore = { completed: number; passed: number };
 export type GiftPost = { id: string; memberId: string; note: string | null; imagePath: string | null; imageUrl: string | null; createdAt: string };

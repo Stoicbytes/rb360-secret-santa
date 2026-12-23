@@ -237,7 +237,7 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
 
   let rows = await board(users[0]);
   assert.deepEqual(Object.keys(rows[0]).sort(), ['changes', 'completed', 'given', 'member_character', 'member_name', 'place', 'score']);
-  assert.ok(rows.every((r) => r.given === 0 && r.completed === 0 && r.score === 0));
+  assert.ok(rows.every((r) => r.given === null && r.completed === 0 && r.score === 0), 'players never get the number given');
   const alpha = [...users].map((u) => u.name).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   assert.deepEqual(rows.map((r) => r.member_name), alpha, 'all tied at zero: alphabetical, which says nothing');
 
@@ -259,13 +259,14 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   for (const u of users) {
     const snap = await board(u);
     assert.deepEqual(snap.map((r) => r.member_name), alpha, 'no change until the day rolls over');
-    assert.ok(snap.every((r) => r.given === 0 && r.completed === 0 && r.score === 0), 'nor do the numbers');
+    assert.ok(snap.every((r) => r.completed === 0 && r.score === 0), 'nor do the numbers');
   }
   // Midnight (India) passes.
   await db.pg.query(`update missions set updated_at = updated_at - interval '1 day', created_at = created_at - interval '1 day'`);
   rows = await board(users[1]);
   assert.equal(rows[0].member_name, first.name);
-  assert.deepEqual([rows[0].given, rows[0].completed, rows[0].changes, rows[0].score], [2, 2, 0, 2]);
+  assert.deepEqual([rows[0].given, rows[0].completed, rows[0].changes, rows[0].score], [null, 2, 0, 2]);
+  assert.equal((await board(deva)).find((r) => r.member_name === first.name).given, 2, 'the admin sees how many were given');
   assert.ok(rows.every((r, i) => r.place === i + 1));
   if (second) assert.equal(rows[1].member_name, second.name);
   for (const u of users) assert.deepEqual((await board(u)).map((r) => r.member_name), rows.map((r) => r.member_name), 'everyone sees the same order');
