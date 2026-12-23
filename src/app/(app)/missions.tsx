@@ -229,7 +229,10 @@ export default function Missions() {
                 {r.score}
               </T>
             </View>
-            <ProgressBar value={Math.min(r.given + 0, MIN_TASKS)} max={MIN_TASKS} color={r.given >= MIN_TASKS ? C.mint : C.gold} />
+            <ProgressBar value={r.completed} max={Math.max(r.given, MIN_TASKS)} color={r.completed >= MIN_TASKS ? C.mint : C.gold} />
+            <T font="bold" size={13} color="#2f4a5e">
+              {r.completed} of {Math.max(r.given, MIN_TASKS)} tasks completed
+            </T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               <Pill label={`${Math.min(r.given, MIN_TASKS)}/${MIN_TASKS} required`} tone={r.given >= MIN_TASKS ? 'green' : 'gold'} />
               <Pill label={`${r.given} given`} tone="sky" />
