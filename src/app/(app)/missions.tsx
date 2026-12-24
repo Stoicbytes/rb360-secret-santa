@@ -21,7 +21,7 @@ const IDEAS = [
 const MIN_TASKS = 3; // every Santa is expected to give at least this many
 
 export default function Missions() {
-  const { me, members, drawn, missions, leaderboard, leaderboardVisible, revealOpen, giveMission, completeMission, cancelMission, requestChange, changeMission } = useStore();
+  const { me, members, drawn, missions, leaderboard, leaderboardVisible, teamProgress, revealOpen, giveMission, completeMission, cancelMission, requestChange, changeMission } = useStore();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -210,6 +210,14 @@ export default function Missions() {
         <T size={13} color="#2f4a5e">
           Ranked by tasks completed. Score = tasks completed − tasks you asked to change. Updates live.
         </T>
+        {teamProgress && teamProgress.assigned > 0 ? (
+          <View style={{ gap: 4 }}>
+            <ProgressBar value={teamProgress.completed} max={teamProgress.assigned} color={C.mint} />
+            <T font="bold" size={13} color="#2f4a5e">
+              Team: {teamProgress.completed} of {teamProgress.assigned} tasks completed 🎉
+            </T>
+          </View>
+        ) : null}
         {leaderboard.map((r) => (
           <View
             key={r.name}

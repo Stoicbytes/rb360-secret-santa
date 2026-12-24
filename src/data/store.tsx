@@ -53,6 +53,11 @@ export type Mission = {
 };
 /** `place` is the Santa's rank by confirmed tasks. Players never receive the score itself. */
 export type RevealRow = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number; place: number };
+/** Admin only: one person's task numbers. */
+export type DashStat = { assigned: number; completed: number; changes: number; waitingChanges: number; santaGiven: number; santaCompleted: number };
+export type PeekPair = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number };
+export type PeekTask = { giver: string; recipient: string; body: string | null; status: string; createdAt: string; updatedAt: string };
+export type TeamProgress = { completed: number; assigned: number };
 export type DraftPair = { giver: string; giverCharacter: number; recipient: string; recipientCharacter: number };
 /** Numbers are the players' daily snapshot (midnight, India time); live once the reveal is open. */
 export type LeaderRow = { place: number; name: string; character: number; /** `given` is sent to the admin only. */ given: number | null; completed: number; changes: number; score: number };
@@ -80,6 +85,8 @@ function useStoreImpl() {
   const [drawn, setDrawn] = useState(false);
   const [autoDraw, setAutoDrawState] = useState(true);
   const [leaderboardVisible, setLeaderboardVisible] = useState(false);
+  const [dash, setDash] = useState<Record<string, DashStat>>({});
+  const [teamProgress, setTeamProgress] = useState<TeamProgress | null>(null);
   const [admin, setAdmin] = useState<AdminRow[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
@@ -113,9 +120,17 @@ function useStoreImpl() {
         setReveal([]);
         setPosts([]);
         setLeaderboard([]);
+        setTeamProgress(null);
         return;
       }
-      const [ms, info, lb] = await Promise.all([supabase.rpc('get_my_missions'), supabase.rpc('reveal_info'), supabase.rpc('get_leaderboard')]);
+      const [ms, info, lb, tp] = await Promise.all([
+        supabase.rpc('get_my_missions'),
+        supabase.rpc('reveal_info'),
+        supabase.rpc('get_leaderboard'),
+        supabase.rpc('get_team_progress'),
+      ]);
+      const tpRow = (tp.data as Row[] | null)?.[0];
+      setTeamProgress(!tp.error && tpRow ? { completed: tpRow.completed, assigned: tpRow.assigned } : null);
       if (ms.error) throw ms.error;
       if (info.error) throw info.error;
       if (lb.error) throw lb.error;
@@ -253,12 +268,27 @@ function useStoreImpl() {
           })),
         );
         if (ev.data?.draw_complete) {
+          const d = await supabase.rpc('admin_dashboard');
+          setDash(
+            d.error
+              ? {}
+              : Object.fromEntries(
+                  ((d.data ?? []) as Row[]).map((x) => [
+                    x.member_id,
+                    { assigned: x.assigned, completed: x.completed, changes: x.changes, waitingChanges: x.waiting_changes, santaGiven: x.santa_given, santaCompleted: x.santa_completed },
+                  ]),
+                ),
+          );
           const sc = await supabase.rpc('admin_scores');
           if (sc.error) throw sc.error;
           setScores(Object.fromEntries(((sc.data ?? []) as Row[]).map((x) => [x.member_id, { completed: x.completed, passed: x.passed }])));
-        } else setScores({});
+        } else {
+          setScores({});
+          setDash({});
+        }
       } else {
         setAdmin([]);
+        setDash({});
         setScores({});
       }
       setStatus('in');
@@ -288,6 +318,8 @@ function useStoreImpl() {
     setPosts([]);
     setLeaderboard([]);
     setScores({});
+    setDash({});
+    setTeamProgress(null);
     urlCache.current.clear();
   }, []);
 
@@ -571,6 +603,36 @@ function useStoreImpl() {
         await after();
         return r;
       },
+      /** Admin only: make a joined person an admin, or take it away. */
+      async setAdminRole(memberId: string, makeAdmin: boolean): Promise<Result> {
+        const r = await act(() => rpc('admin_set_role', { p_member: memberId, p_admin: makeAdmin }));
+        await after();
+        return r;
+      },
+      /** Admin only, on demand: who is Santa to whom. */
+      async peekPairs(): Promise<Result<{ pairs: PeekPair[] }>> {
+        return act(async () => ({
+          pairs: ((await rpc('admin_peek_pairs')) as Row[]).map((x) => ({
+            giver: x.giver_name,
+            giverCharacter: x.giver_character,
+            recipient: x.recipient_name,
+            recipientCharacter: x.recipient_character,
+          })),
+        }));
+      },
+      /** Admin only, on demand: every task with its text. */
+      async peekTasks(): Promise<Result<{ tasks: PeekTask[] }>> {
+        return act(async () => ({
+          tasks: ((await rpc('admin_peek_tasks')) as Row[]).map((x) => ({
+            giver: x.giver_name,
+            recipient: x.recipient_name,
+            body: x.body,
+            status: x.status,
+            createdAt: x.created_at,
+            updatedAt: x.updated_at,
+          })),
+        }));
+      },
       async setAutoDraw(enabled: boolean): Promise<Result> {
         const r = await act(() => rpc('admin_set_auto_draw', { p_enabled: enabled }));
         await after();
@@ -616,7 +678,7 @@ function useStoreImpl() {
   const readyCount = members.filter((m) => m.ready).length;
   const allReady = members.length >= 3 && readyCount === members.length;
   return {
-    status, me, members, gifts, recipient, drawn, autoDraw, leaderboardVisible, admin, notice, readyCount, allReady,
+    status, me, members, gifts, recipient, drawn, autoDraw, leaderboardVisible, dash, teamProgress, admin, notice, readyCount, allReady,
     missions, revealAt, revealOpen, reveal, posts, leaderboard, scores,
     ...actions,
   };

@@ -338,3 +338,48 @@ test('the leaderboard is hidden by default and only the admin can show it', asyn
   assert.equal((await db.as(other.uid, 'select * from get_leaderboard()')).length, 0);
   assert.equal((await db.as(deva.uid, 'select * from admin_scores()')).length, 12, 'the admin keeps the scores view');
 });
+
+test('admin dashboard: co-admins, hidden peek views, and team progress', async () => {
+  const { db, deva, users, santaOf, recipientOf } = await drawn();
+  const r = users.find((u) => u !== deva);
+  const s = santaOf(r);
+  const [{ id }] = await db.as(s.uid, 'select give_mission($1) as id', ['Sing a carol']);
+  await db.as(s.uid, 'select complete_mission($1)', [id]);
+
+  // Only admins can use any of it.
+  for (const q of ['admin_dashboard()', 'admin_peek_pairs()', 'admin_peek_tasks()', 'admin_set_role($1, true)']) {
+    await fails(db.as(r.uid, `select * from ${q}`, q.includes('$1') ? [s.member] : []), /NOT_ADMIN/);
+  }
+
+  const stats = Object.fromEntries((await db.as(deva.uid, 'select * from admin_dashboard()')).map((x) => [x.member_id, x]));
+  assert.deepEqual([stats[r.member].assigned, stats[r.member].completed, stats[r.member].santa_given].slice(0, 2), [1, 1]);
+  assert.deepEqual([stats[s.member].santa_given, stats[s.member].santa_completed], [1, 1]);
+
+  const pairs = await db.as(deva.uid, 'select * from admin_peek_pairs()');
+  assert.equal(pairs.length, 12);
+  assert.equal(pairs.find((p) => p.giver_name === s.name).recipient_name, recipientOf(s).name);
+  const tasks = await db.as(deva.uid, 'select * from admin_peek_tasks()');
+  assert.deepEqual([tasks[0].giver_name, tasks[0].recipient_name, tasks[0].body, tasks[0].status], [s.name, r.name, 'Sing a carol', 'completed']);
+
+  // Team progress is an aggregate, for everyone, while the leaderboard is visible.
+  assert.deepEqual(Object.values((await db.as(r.uid, 'select * from get_team_progress()'))[0]), [1, 1]);
+
+  // Co-admin: promote, use, demote.
+  await fails(db.as(deva.uid, 'select admin_set_role($1, true)', [deva.member]), /CANNOT_CHANGE_SELF/);
+  await db.as(deva.uid, 'select admin_set_role($1, true)', [r.member]);
+  assert.equal((await db.as(r.uid, 'select * from admin_overview()')).length, 12, 'the new admin has admin powers');
+  await fails(db.as(deva.uid, 'select admin_set_role($1, true)', ['00000000-0000-0000-0000-000000000000']), /NOT_ADMIN|MEMBER|NOT_FOUND/);
+  await db.as(r.uid, 'select admin_set_role($1, false)', [deva.member]);
+  await fails(db.as(deva.uid, 'select * from admin_overview()'), /NOT_ADMIN/);
+  await db.as(r.uid, 'select admin_set_role($1, true)', [deva.member]);
+  await db.as(deva.uid, 'select admin_set_role($1, false)', [r.member]);
+  await fails(db.as(r.uid, 'select * from admin_overview()'), /NOT_ADMIN/);
+});
+
+test('peeking needs a started event, and a person who has not joined cannot be made admin', async () => {
+  const db = await createDb();
+  const deva = await db.signUp('d@t.test', await db.adminToken());
+  await fails(db.as(deva, 'select * from admin_peek_pairs()'), /DRAW_NOT_DONE/);
+  const [{ member_id }] = await db.as(deva, `select * from admin_overview() where display_name = 'Abinaya'`);
+  await fails(db.as(deva, 'select admin_set_role($1, true)', [member_id]), /NOT_JOINED/);
+});
