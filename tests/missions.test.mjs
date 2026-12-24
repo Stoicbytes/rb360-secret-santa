@@ -257,14 +257,7 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   assert.equal(again, first);
   const second = santaOf(r2) === first ? null : await complete(r2, 'three');
 
-  // The players' board is a daily snapshot: nothing moves on the day the tasks were confirmed.
-  for (const u of users) {
-    const snap = await board(u);
-    assert.deepEqual(snap.map((r) => r.member_name), alpha, 'no change until the day rolls over');
-    assert.ok(snap.every((r) => r.completed === 0 && r.score === 0), 'nor do the numbers');
-  }
-  // Midnight (India) passes.
-  await db.pg.query(`update missions set updated_at = updated_at - interval '1 day', created_at = created_at - interval '1 day'`);
+  // The board is live: it moves the moment a task is completed.
   rows = await board(users[1]);
   assert.equal(rows[0].member_name, first.name);
   assert.deepEqual([rows[0].given, rows[0].completed, rows[0].changes, rows[0].score], [null, 2, 0, 2]);

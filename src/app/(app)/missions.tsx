@@ -153,7 +153,7 @@ export default function Missions() {
           />
         ) : null}
         <T size={12} color="#2c5a40">
-          Score = tasks completed − tasks you had to change. Everyone's progress is on the leaderboard below, updated at midnight.
+          Score = tasks completed − tasks you had to change. Everyone's progress is on the leaderboard below, updated live.
         </T>
       </Card>
 
@@ -202,7 +202,7 @@ export default function Missions() {
           Leaderboard 🏆
         </T>
         <T size={13} color="#2f4a5e">
-          Score = tasks completed − tasks changed. Every Santa should give at least {MIN_TASKS} tasks. {revealOpen ? 'Live now!' : 'Numbers update once a day, at midnight.'}
+          Score = tasks completed − tasks changed. Every Santa should give at least {MIN_TASKS} tasks. Updates live as tasks are completed.
         </T>
         {leaderboard.map((r) => (
           <View
