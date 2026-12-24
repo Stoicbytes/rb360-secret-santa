@@ -56,7 +56,9 @@ export default function Missions() {
   const given = shown('santa');
   const changedCount = missions.filter((m) => m.role === 'santa' && m.status === 'changed').length;
   const completedCount = given.filter((m) => m.status === 'completed').length;
-  const myScore = Math.max(completedCount - changedCount, 0);
+  const doneByMe = fromMySanta.filter((x) => x.status === 'completed').length;
+  const changesAsked = missions.filter((x) => x.role === 'receiver' && x.status === 'changed').length;
+  const myScore = Math.max(doneByMe - changesAsked, 0);
   const givenTotal = given.length + changedCount;
 
   const run = async (fn: () => Promise<{ ok: boolean; error?: string }>, okMsg: string) => {
@@ -79,7 +81,7 @@ export default function Missions() {
     setWriting(false);
     setReplacing(null);
     setText('');
-    toast.show(replacing ? 'New task sent! (−1 point)' : 'Task sent! 🤫');
+    toast.show(replacing ? 'New task sent! 🔄' : 'Task sent! 🤫');
   };
 
   return (
@@ -112,7 +114,7 @@ export default function Missions() {
         </View>
         <Pill label={`${Math.min(givenTotal, MIN_TASKS)} of ${MIN_TASKS} required tasks given`} tone={givenTotal >= MIN_TASKS ? 'green' : 'gold'} />
         <T size={13} color="#2c5a40">
-          ✅ Completed {completedCount} · 🔄 Changed {changedCount} (−{changedCount}) · ⭐ Score {myScore}
+          ✅ Your person has completed {completedCount} · 🔄 {changedCount} replaced
         </T>
 
         {given.length === 0 ? (
@@ -131,7 +133,7 @@ export default function Missions() {
             />
             {m.status === 'change_requested' ? (
               <View style={{ gap: 8 }}>
-                <Btn label="Give a new task (−1 point) 🔄" variant="gold" small disabled={busy} onPress={() => { setError(null); setText(''); setReplacing(m); setWriting(true); }} />
+                <Btn label="Give a new task 🔄" variant="gold" small disabled={busy} onPress={() => { setError(null); setText(''); setReplacing(m); setWriting(true); }} />
                 <Btn label="They did it anyway ✅" variant="green" small disabled={busy} onPress={() => setAskDone(m)} />
               </View>
             ) : null}
@@ -153,7 +155,7 @@ export default function Missions() {
           />
         ) : null}
         <T size={12} color="#2c5a40">
-          Score = tasks completed − tasks you had to change. Everyone's progress is on the leaderboard below, updated live.
+          Points go to the person who does the tasks, so your Santa's tasks decide your score. Everyone's progress is on the leaderboard below.
         </T>
       </Card>
 
@@ -171,6 +173,10 @@ export default function Missions() {
             </T>
           </View>
         </View>
+
+        <T size={13} color={C.greyText}>
+          ✅ Completed {doneByMe} · 🔄 Changes asked {changesAsked} (−{changesAsked}) · ⭐ Score {myScore}
+        </T>
 
         {fromMySanta.length === 0 ? (
           <T size={15} color={C.greyText}>
@@ -192,7 +198,7 @@ export default function Missions() {
           </View>
         ))}
         <T size={12} color={C.greyText}>
-          Once you have done a task, your Santa marks it completed. If you really can't do one, ask for a change.
+          Once you have done a task, your Santa marks it completed. If you really can't do one, you can ask for a change, but it costs you 1 point.
         </T>
       </Card>
 
@@ -202,7 +208,7 @@ export default function Missions() {
           Leaderboard 🏆
         </T>
         <T size={13} color="#2f4a5e">
-          Score = tasks completed − tasks changed. Every Santa should give at least {MIN_TASKS} tasks. Updates live as tasks are completed.
+          Ranked by tasks completed. Score = tasks completed − tasks you asked to change. Updates live.
         </T>
         {leaderboard.map((r) => (
           <View
@@ -236,7 +242,7 @@ export default function Missions() {
             </T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {r.changes > 0 ? <Pill label={`${r.changes} changed`} tone="red" /> : null}
-              {me.role === 'admin' && r.given !== null ? <Pill label={`${r.given} given (admin only)`} tone="sky" /> : null}
+              {me.role === 'admin' && r.given !== null ? <Pill label={`${r.given} assigned (admin only)`} tone="sky" /> : null}
             </View>
           </View>
         ))}
@@ -258,7 +264,7 @@ export default function Missions() {
           {replacing ? 'A new task for your person 🔄' : 'Task for your person 🎯'}
         </T>
         <T size={14} center color="#3d5446">
-          {replacing ? `Replacing "${replacing.body}". Changing a task costs you 1 point.` : 'Anything fun and kind. They will not know it is from you.'}
+          {replacing ? `Replacing "${replacing.body}". Your person asked for a change, so keep it doable.` : 'Anything fun and kind. They will not know it is from you.'}
         </T>
         <Field label="The task" value={text} maxLength={500} multiline onChangeText={(v) => { setText(v); setError(null); }} placeholder="e.g. Sing me a Christmas song 🎤" error={error} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -273,7 +279,7 @@ export default function Missions() {
       <Confirm
         visible={!!askChange}
         title="Ask for a different task? 🔄"
-        body={askChange ? `"${askChange.body}"\nYour Santa will have to give you a new one, and they lose 1 point for it. Only ask if you really can't do this one.` : ''}
+        body={askChange ? `"${askChange.body}"\nYour Santa will give you a new one, but you lose 1 point for it. Only ask if you really can't do this one.` : ''}
         yes="Yes, ask for a change"
         yesVariant="gold"
         onYes={() => {

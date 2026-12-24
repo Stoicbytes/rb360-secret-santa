@@ -95,7 +95,7 @@ test('the receiver can ask for a change; Santa replaces it and loses a point', a
   assert.deepEqual([now.status, now.body], ['assigned', 'Sing a carol']);
   await db.as(s.uid, 'select complete_mission($1)', [fresh]);
 
-  const [mine] = await db.as(devaOf(users).uid, 'select * from admin_scores() where member_id = $1', [s.member]);
+  const [mine] = await db.as(devaOf(users).uid, 'select * from admin_scores() where member_id = $1', [r.member]);
   assert.deepEqual([mine.completed, mine.passed], [1, 1]);
 });
 const devaOf = (users) => users.find((u) => u.name === 'Deva');
@@ -161,7 +161,7 @@ test('the reveal stays locked, even for the admin, until its time; opening is pe
     assert.ok(rev.every((x) => x.giver_name !== x.recipient_name));
     assert.ok(rev.every((x) => !('completed' in x)), 'the reveal carries places, never scores');
     assert.equal(rev.find((x) => x.giver_name === s.name).place, 1, 'the only Santa with a point is first');
-    assert.equal((await db.as(u.uid, 'select * from get_leaderboard()'))[0].member_name, s.name, 'the board goes live once the reveal is open');
+    assert.equal((await db.as(u.uid, 'select * from get_leaderboard()'))[0].member_name, r.name, 'the board ranks the person who did the task');
     assert.deepEqual(rev.map((x) => x.place).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   }
   assert.equal(owner.length, 12);
@@ -246,7 +246,7 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
   // two recipients each confirm tasks; one Santa gets two points, another gets one.
   // r1's Santa is not alphabetically first, so a live board would visibly change.
   const others = users.filter((u) => u !== deva);
-  const r1 = others.find((u) => santaOf(u).name !== alpha[0]);
+  const r1 = others.find((u) => u.name !== alpha[0]);
   const r2 = others.find((u) => u !== r1);
   const r3 = null;
   const first = await complete(r1, 'one');
@@ -255,23 +255,23 @@ test('leaderboard: names in rank order, never a number; only the admin can read 
     return first;
   });
   assert.equal(again, first);
-  const second = santaOf(r2) === first ? null : await complete(r2, 'three');
+  const second = await complete(r2, 'three');
 
   // The board is live: it moves the moment a task is completed.
   rows = await board(users[1]);
-  assert.equal(rows[0].member_name, first.name);
+  assert.equal(rows[0].member_name, r1.name, 'the person who completed the most tasks is first');
   assert.deepEqual([rows[0].given, rows[0].completed, rows[0].changes, rows[0].score], [null, 2, 0, 2]);
-  assert.equal((await board(deva)).find((r) => r.member_name === first.name).given, 2, 'the admin sees how many were given');
+  assert.equal((await board(deva)).find((r) => r.member_name === r1.name).given, 2, 'the admin sees how many were assigned');
   assert.ok(rows.every((r, i) => r.place === i + 1));
-  if (second) assert.equal(rows[1].member_name, second.name);
+  assert.equal(rows[1].member_name, r2.name);
   for (const u of users) assert.deepEqual((await board(u)).map((r) => r.member_name), rows.map((r) => r.member_name), 'everyone sees the same order');
 
   await fails(db.as(users[1].uid, 'select * from admin_scores()'), /NOT_ADMIN/);
   await fails(db.as(users[1].uid, 'select * from private.leaderboard(private.my_event_id(), true)'), /permission denied/);
   const scores = await db.as(deva.uid, 'select * from admin_scores()');
   const byId = Object.fromEntries(scores.map((s) => [s.member_id, s]));
-  assert.equal(byId[first.member].completed, 2);
-  assert.equal(scores.reduce((n, s) => n + s.completed, 0), second ? 3 : 2);
+  assert.equal(byId[r1.member].completed, 2);
+  assert.equal(scores.reduce((n, s) => n + s.completed, 0), 3);
   void r3;
 });
 

@@ -216,9 +216,6 @@ export default function Admin() {
           </T>
           {showScores ? (
             <>
-              <T font="bold" size={13} color={C.redDark}>
-                ⚠️ You play too! Each confirmed task changes a score, which can give away who your Santa is.
-              </T>
               {[...rows]
                 .sort((a, b) => (s.scores[b.id]?.completed ?? 0) - (s.scores[a.id]?.completed ?? 0) || a.name.localeCompare(b.name))
                 .map((m) => (
